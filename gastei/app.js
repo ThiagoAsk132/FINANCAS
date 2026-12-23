@@ -4,7 +4,7 @@ const { loc, DEMO } = G;
 const $ = id => document.getElementById(id);
 const CATS = ["Mercado", "Comer fora", "Transporte", "Casa", "Outros"];
 const MESES = ["janeiro", "fevereiro", "março", "abril", "maio", "junho", "julho", "agosto", "setembro", "outubro", "novembro", "dezembro"];
-let reg = loc.ler("reg", {}), tela = "inicio", dig = "", parc = 1, estado = "", edit = null;
+let reg = loc.ler("reg", {}), tela = "inicio", dig = "", parc = 1, estado = "", edit = null, aberto = "";
 let pag = loc.ler("pag", { forma: "pix" });   // última forma de pagamento usada neste aparelho
 
 const esc = s => String(s ?? "").replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
@@ -55,6 +55,16 @@ function render() {
       <div class="m dica">${v ? "Toque em uma e já salva" : "Digite o valor"}</div>
       <div class="cats">${CATS.map(c => `<button data-cat="${c}" ${v ? "" : "disabled"}>${c}</button>`).join("")}</div>
       <div class="tec">${["1", "2", "3", "4", "5", "6", "7", "8", "9", ",", "0", "⌫"].map(k => `<button data-tecla="${k}" ${k === "⌫" ? 'aria-label="Apagar"' : ""}>${k}</button>`).join("")}</div>`;
+  } else if (tela === "cartoes") {
+    const m = hoje().slice(0, 7), [ay, am] = m.split("-").map(Number);
+    a.innerHTML = `<button class="link topo" data-ir="inicio">‹ Voltar</button><h2>Cartões em ${MESES[am - 1]}</h2>` + (vivos("cartao").map(c => {
+      const l = vivos("gasto").filter(g => g.cartao === c.id && noMes(g, m)).sort((x, y) => y.data.localeCompare(x.data) || y.upd - x.upd);
+      const total = l.reduce((s, g) => s + noMes(g, m), 0), ab = aberto === c.id;
+      return `<button class="lin" data-abrir="${esc(c.id)}" aria-expanded="${ab}"><span>${esc(c.nome)} <i>${ab ? "▴" : "▾"}</i></span><b>${R(total)}</b></button>` + (!ab ? "" : `<div class="itens">${l.map(g => {
+        const [y, mm, d] = g.data.split("-").map(Number), k = (ay - y) * 12 + am - mm + 1;
+        return `<div><span>${p2(d)}/${p2(mm)} ${esc(g.cat)}${g.parc > 1 ? ` ${k}/${g.parc}` : ""}${g.forma === "debito" ? " · débito" : ""}</span><span>${R(noMes(g, m))}</span></div>`;
+      }).join("") || "Nada neste mês"}</div>`);
+    }).join("") || `<div class="m" style="text-align:left;margin-top:12px">Nenhum cartão ainda. Para adicionar, toque em + Gastei e depois em Trocar.</div>`);
   } else if (tela === "mes") {
     const lado = (l, t) => `<h2>${t}</h2>` + vivos("fixo").filter(f => f.lado === l).map(f => `<button class="lin" data-fixo="${esc(f.id)}"><span>${esc(f.nome)}</span><b>${R(f.valor)}</b></button>`).join("") +
       `<button class="link esq" data-novo="${l}">+ Adicionar</button>`;
@@ -68,7 +78,7 @@ function render() {
       ? `<div class="m">${r.sobra < 0 ? "Vai faltar" : "Vai sobrar"} em ${MESES[new Date().getMonth()]}</div><div class="num ${r.sobra < 0 ? "falta" : ""} ${txt.length > 11 ? "longo" : ""}">${txt}</div>`
       : `<div class="m">Para começar, diga quanto entra por mês</div>`) + `</div>
       <div class="ult">${u && !u.del ? `<span>${esc(u.cat)} ${R(u.valor)}${u.parc > 1 ? ` em ${u.parc}×` : ""}${nomePag(u) ? " · " + esc(nomePag(u)) : ""}</span><button class="link" data-desfazer>Desfazer</button>` : ""}</div>
-      ${r.entra ? `<button class="cheio" data-ir="gastei">+ Gastei</button><button class="link" data-ir="mes">Todo mês</button>` : `<button class="cheio" data-ir="mes">Começar</button>`}
+      ${r.entra ? `<button class="cheio" data-ir="gastei">+ Gastei</button><div class="duo"><button class="link" data-ir="mes">Todo mês</button><button class="link" data-ir="cartoes">Cartões</button></div>` : `<button class="cheio" data-ir="mes">Começar</button>`}
       ${g ? `<div class="m" style="font-size:15px">${g}</div>` : `<button class="link" style="font-size:15px" data-entrar>Entrar no Google para guardar</button>`}`;
   }
 }
@@ -104,7 +114,8 @@ function abrirFixo(f) {
 $("app").addEventListener("click", e => {
   const b = e.target.closest("button"); if (!b) return;
   const d = b.dataset;
-  if (d.ir) { tela = d.ir; dig = ""; parc = 1; render(); }
+  if (d.abrir) { aberto = aberto === d.abrir ? "" : d.abrir; render(); }
+  else if (d.ir) { tela = d.ir; aberto = ""; dig = ""; parc = 1; render(); }
   else if (d.tecla) tecla(d.tecla);
   else if ("pag" in d) abrirPag();
   else if (d.parc) { parc = Math.min(24, Math.max(1, parc + Number(d.parc))); render(); }
