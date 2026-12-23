@@ -1,0 +1,64 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Gastei</title>
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="icone-192.png">
+<link rel="icon" href="icone-192.png">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Gastei">
+<meta name="theme-color" content="#ffffff">
+<style>
+*{box-sizing:border-box}
+body{margin:0;background:#fff;color:#1c2b26;font-family:system-ui,"Segoe UI",sans-serif}
+button,input{font:inherit;color:inherit}
+button{border:0;background:none;cursor:pointer;touch-action:manipulation}
+button:focus-visible,input:focus-visible{outline:3px solid #1c2b26;outline-offset:2px}
+#app{max-width:440px;height:100dvh;margin:auto;overflow:auto;display:flex;flex-direction:column;padding:calc(20px + env(safe-area-inset-top)) 22px calc(18px + env(safe-area-inset-bottom))}
+.m{color:#5b6b65;font-size:19px;text-align:center}
+.num{font-size:clamp(40px,14vw,62px);font-weight:700;text-align:center;color:#0b6b4b;margin:6px 0;font-variant-numeric:tabular-nums;white-space:nowrap}
+.num.falta{color:#b3261e}
+.num.longo{font-size:clamp(30px,10vw,44px)}
+.meio{margin:auto 0}
+.cheio{width:100%;background:#0b6b4b;color:#fff;border-radius:18px;font-size:24px;font-weight:600;padding:20px}
+.link{color:#0b6b4b;font-size:18px;padding:13px}
+.ult{display:flex;justify-content:center;align-items:center;flex-wrap:wrap;font-size:17px;color:#5b6b65;min-height:48px}
+.cats{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin:16px 0}
+.cats button{border:2px solid #0b6b4b;color:#0b6b4b;border-radius:14px;font-size:19px;font-weight:600;padding:13px 4px}
+.cats button:last-child{grid-column:1/3}
+.cats button:disabled{border-color:#c5cfca;color:#75847e;cursor:default}
+.tec{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin-top:auto}
+.tec button{background:#f0f3f1;border-radius:12px;font-size:25px;padding:12px}
+.topo{align-self:flex-start;padding:10px 10px 10px 0}
+h2{font-size:19px;margin:18px 0 4px}
+.lin{display:flex;width:100%;justify-content:space-between;gap:12px;font-size:18px;padding:14px 0;border-bottom:1px solid #dde3e0;text-align:left}
+.lin b{white-space:nowrap}
+.esq{align-self:flex-start;padding-left:0}
+dialog{width:min(92vw,400px);border:0;border-radius:20px;padding:22px}
+dialog::backdrop{background:#1c2b2688}
+label{display:block;font-size:17px;margin-bottom:14px}
+input{display:block;width:100%;font-size:20px;padding:12px;margin-top:5px;border:1px solid #75847e;border-radius:12px;background:#fff}
+#erro{color:#b3261e;font-size:17px;margin:0 0 10px}
+.dir{display:flex;justify-content:space-between;margin-top:6px}
+.tira{color:#b3261e}
+@media(max-height:720px){#app{padding-top:calc(8px + env(safe-area-inset-top));padding-bottom:calc(10px + env(safe-area-inset-bottom))}.num{font-size:40px;margin:0}.topo{padding:6px 10px 6px 0}.cats{gap:7px;margin:9px 0}.cats button{padding:8px 4px}.tec{gap:6px}.tec button{padding:7px;font-size:23px}}
+</style>
+</head>
+<body>
+<main id="app"></main>
+<dialog id="dlg" aria-labelledby="dlgT"><form id="form" novalidate>
+<h2 id="dlgT" style="margin-top:0"></h2>
+<label>Nome<input id="nome" maxlength="30" autocomplete="off"></label>
+<label>Valor por mês<input id="valor" inputmode="decimal" placeholder="0,00" autocomplete="off"></label>
+<p id="erro" role="alert" hidden></p>
+<button class="cheio">Salvar</button>
+<div class="dir"><button type="button" class="link" id="cancelar">Cancelar</button><button type="button" class="link tira" id="tirar">Remover</button></div>
+</form></dialog>
+<script src="config.js"></script>
+<script src="drive.js"></script>
+<script src="app.js"></script>
+</body>
+</html>
