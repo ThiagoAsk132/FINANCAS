@@ -4,7 +4,8 @@ const { loc, DEMO } = G;
 const $ = id => document.getElementById(id);
 const CATS = ["Mercado", "Comer fora", "Transporte", "Casa", "Outros"];
 const MESES = ["janeiro", "fevereiro", "março", "abril", "maio", "junho", "julho", "agosto", "setembro", "outubro", "novembro", "dezembro"];
-let reg = loc.ler("reg", {}), tela = "inicio", dig = "", estado = "", edit = null;
+let reg = loc.ler("reg", {}), tela = "inicio", dig = "", parc = 1, estado = "", edit = null;
+let pag = loc.ler("pag", { forma: "pix" });   // última forma de pagamento usada neste aparelho
 
 const esc = s => String(s ?? "").replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
 const R = c => (c / 100).toLocaleString("pt-BR", { style: "currency", currency: "BRL" });
@@ -25,19 +26,33 @@ function gravar(r) {
   if (!loc.gravar("reg", reg)) alert("Não consegui salvar neste aparelho. Libere espaço e tente de novo.");
   clearTimeout(gravar.t); gravar.t = setTimeout(sincronizar, 1000);
 }
+// Parcelado: uma parcela por mês, a partir do mês da compra. Os centavos que sobram vão na primeira.
+function parcela(valor, n, k) { const p = Math.floor(valor / n); return k ? p : valor - p * (n - 1); }
+function noMes(g, m) {
+  const [a, b] = g.data.split("-").map(Number), [c, d] = m.split("-").map(Number);
+  const k = (c - a) * 12 + d - b, n = g.parc || 1;
+  return k >= 0 && k < n ? parcela(g.valor, n, k) : 0;
+}
+const FORMA = { debito: "débito", credito: "crédito" };
+function pagAtual() { const c = reg[pag.cartao]; return pag.forma === "pix" || (c && !c.del) ? pag : { forma: "pix" }; }
+function nomePag(p) { return FORMA[p.forma] ? (reg[p.cartao] ? reg[p.cartao].nome + " " : "") + FORMA[p.forma] : p.forma === "pix" ? "Pix" : ""; }
 function resumo() {
   const m = hoje().slice(0, 7), fx = vivos("fixo");
   const entra = soma(fx.filter(f => f.lado === "entra"));
-  return { entra, sobra: entra - soma(fx.filter(f => f.lado === "sai")) - soma(vivos("gasto").filter(g => g.data.startsWith(m))) };
+  return { entra, sobra: entra - soma(fx.filter(f => f.lado === "sai")) - vivos("gasto").reduce((s, g) => s + noMes(g, m), 0) };
 }
 
 function render() {
   const a = $("app");
   if (tela === "gastei") {
-    const v = centavos(dig || "0");
+    const v = centavos(dig || "0"), pg = pagAtual();
     a.innerHTML = `<button class="link topo" data-ir="inicio">‹ Voltar</button><div class="m">Quanto?</div>
       <div class="num" aria-live="polite">R$ ${esc(dig ? dig.replace(/^\d+/, x => Number(x).toLocaleString("pt-BR")) : "0")}</div>
-      <div class="m">${v ? "Toque em uma e já salva" : "Digite o valor"}</div>
+      <button class="pag" data-pag><span>${esc(nomePag(pg))}</span><b>Trocar</b></button>
+      ${pg.forma !== "credito" ? "" : `<div class="parc">${parc > 1
+        ? `<button data-parc="-1" aria-label="Menos parcelas">−</button><span aria-live="polite">${parc}× de ${R(parcela(v, parc, 1))}</span><button data-parc="1" aria-label="Mais parcelas" ${parc > 23 ? "disabled" : ""}>+</button>`
+        : `<button class="link" data-parc="1">Parcelado?</button>`}</div>`}
+      <div class="m dica">${v ? "Toque em uma e já salva" : "Digite o valor"}</div>
       <div class="cats">${CATS.map(c => `<button data-cat="${c}" ${v ? "" : "disabled"}>${c}</button>`).join("")}</div>
       <div class="tec">${["1", "2", "3", "4", "5", "6", "7", "8", "9", ",", "0", "⌫"].map(k => `<button data-tecla="${k}" ${k === "⌫" ? 'aria-label="Apagar"' : ""}>${k}</button>`).join("")}</div>`;
   } else if (tela === "mes") {
@@ -50,7 +65,7 @@ function render() {
     a.innerHTML = `<div class="meio">` + (r.entra
       ? `<div class="m">${r.sobra < 0 ? "Vai faltar" : "Vai sobrar"} em ${MESES[new Date().getMonth()]}</div><div class="num ${r.sobra < 0 ? "falta" : ""} ${txt.length > 11 ? "longo" : ""}">${txt}</div>`
       : `<div class="m">Para começar, diga quanto entra por mês</div>`) + `</div>
-      <div class="ult">${u && !u.del ? `<span>${esc(u.cat)} ${R(u.valor)}</span><button class="link" data-desfazer>Desfazer</button>` : ""}</div>
+      <div class="ult">${u && !u.del ? `<span>${esc(u.cat)} ${R(u.valor)}${u.parc > 1 ? ` em ${u.parc}×` : ""}${nomePag(u) ? " · " + esc(nomePag(u)) : ""}</span><button class="link" data-desfazer>Desfazer</button>` : ""}</div>
       ${r.entra ? `<button class="cheio" data-ir="gastei">+ Gastei</button><button class="link" data-ir="mes">Todo mês</button>` : `<button class="cheio" data-ir="mes">Começar</button>`}
       ${g ? `<div class="m" style="font-size:15px">${g}</div>` : `<button class="link" style="font-size:15px" data-entrar>Entrar no Google para guardar</button>`}`;
   }
@@ -61,10 +76,25 @@ function tecla(k) {
   else if (dig.includes(",") ? dig.split(",")[1].length < 2 : dig.length < 6) dig = dig === "0" ? k : dig + k;
   render();
 }
+function abrirPag() {
+  const pg = pagAtual(), op = (forma, c, t) => `<button type="button" class="op" data-forma="${forma}" data-cartao="${esc(c)}" aria-pressed="${pg.forma === forma && (pg.cartao || "") === c}">${t}</button>`;
+  $("pgLista").innerHTML = op("pix", "", "Pix") + vivos("cartao").map(c => `<div class="cart"><button type="button" class="nomec" data-editar="${esc(c.id)}" aria-label="Editar ${esc(c.nome)}">${esc(c.nome)}</button>${op("debito", c.id, "Débito")}${op("credito", c.id, "Crédito")}</div>`).join("") +
+    `<button type="button" class="link esq" data-novocartao>+ Adicionar cartão</button>`;
+  if (!$("pg").open) $("pg").showModal();
+}
+$("pg").addEventListener("click", e => {
+  const b = e.target.closest("button"); if (!b) return;
+  const d = b.dataset;
+  if (d.forma) { pag = d.cartao ? { forma: d.forma, cartao: d.cartao } : { forma: d.forma }; loc.gravar("pag", pag); if (pag.forma !== "credito") parc = 1; $("pg").close(); render(); }
+  else if (d.editar) { $("pg").close(); abrirFixo(reg[d.editar]); }
+  else if ("novocartao" in d) { $("pg").close(); abrirFixo({ tipo: "cartao" }); }
+  else $("pg").close();
+});
 function abrirFixo(f) {
   edit = f;
-  $("dlgT").textContent = f.lado === "entra" ? "Entra todo mês" : "Sai todo mês";
-  $("nome").value = f.nome || ""; $("nome").placeholder = f.lado === "entra" ? "Ex.: Salário" : "Ex.: Aluguel";
+  const cartao = f.tipo === "cartao"; $("lValor").hidden = cartao;
+  $("dlgT").textContent = cartao ? "Cartão" : f.lado === "entra" ? "Entra todo mês" : "Sai todo mês";
+  $("nome").value = f.nome || ""; $("nome").placeholder = cartao ? "Ex.: Nubank da Ana" : f.lado === "entra" ? "Ex.: Salário" : "Ex.: Aluguel";
   $("valor").value = f.valor ? (f.valor / 100).toFixed(2).replace(".", ",") : "";
   $("erro").hidden = true; $("tirar").hidden = !f.id;
   $("dlg").showModal();
@@ -72,13 +102,15 @@ function abrirFixo(f) {
 $("app").addEventListener("click", e => {
   const b = e.target.closest("button"); if (!b) return;
   const d = b.dataset;
-  if (d.ir) { tela = d.ir; dig = ""; render(); }
+  if (d.ir) { tela = d.ir; dig = ""; parc = 1; render(); }
   else if (d.tecla) tecla(d.tecla);
+  else if ("pag" in d) abrirPag();
+  else if (d.parc) { parc = Math.min(24, Math.max(1, parc + Number(d.parc))); render(); }
   else if (d.cat) {
     const id = "g-" + crypto.randomUUID();
     loc.gravar("ultimo", id);
-    gravar({ id, tipo: "gasto", valor: centavos(dig), data: hoje(), cat: d.cat });
-    dig = ""; tela = "inicio"; render();
+    gravar({ id, tipo: "gasto", valor: centavos(dig), data: hoje(), cat: d.cat, ...pagAtual(), ...(parc > 1 ? { parc } : {}) });
+    dig = ""; parc = 1; tela = "inicio"; render();
   }
   else if (d.novo) abrirFixo({ lado: d.novo });
   else if (d.fixo) abrirFixo(reg[d.fixo]);
@@ -87,15 +119,17 @@ $("app").addEventListener("click", e => {
 });
 $("form").addEventListener("submit", e => {
   e.preventDefault();
-  const nome = $("nome").value.trim(), valor = centavos($("valor").value);
-  if (!nome || !valor) { $("erro").textContent = nome ? "Digite um valor, como 1200 ou 89,90." : "Digite um nome."; $("erro").hidden = false; return; }
+  const cartao = edit.tipo === "cartao", nome = $("nome").value.trim(), valor = centavos($("valor").value);
+  if (!nome || !(cartao || valor)) { $("erro").textContent = nome ? "Digite um valor, como 1200 ou 89,90." : "Digite um nome."; $("erro").hidden = false; return; }
+  if (cartao) { gravar({ id: edit.id || "c-" + crypto.randomUUID(), tipo: "cartao", nome }); fecharEdit(); return; }
   gravar({ id: edit.id || "f-" + crypto.randomUUID(), tipo: "fixo", lado: edit.lado, nome, valor });
   $("dlg").close(); render();
 });
-$("cancelar").onclick = () => $("dlg").close();
-$("tirar").onclick = () => { if (confirm("Remover " + edit.nome + "?")) { gravar({ ...edit, del: true }); $("dlg").close(); render(); } };
+function fecharEdit() { $("dlg").close(); render(); if (edit.tipo === "cartao") abrirPag(); }
+$("cancelar").onclick = fecharEdit;
+$("tirar").onclick = () => { if (confirm("Remover " + edit.nome + "?")) { gravar({ ...edit, del: true }); fecharEdit(); } };
 document.addEventListener("keydown", e => {
-  if (tela !== "gastei" || e.ctrlKey || e.metaKey || e.altKey) return;
+  if (tela !== "gastei" || document.querySelector("dialog[open]") || e.ctrlKey || e.metaKey || e.altKey) return;
   const k = e.key === "Backspace" ? "⌫" : e.key === "." ? "," : e.key;
   if (/^[\d,⌫]$/.test(k)) { e.preventDefault(); tecla(k); }
 });

@@ -32,6 +32,15 @@ button:focus-visible,input:focus-visible{outline:3px solid #1c2b26;outline-offse
 .cats button:disabled{border-color:#c5cfca;color:#75847e;cursor:default}
 .tec{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin-top:auto}
 .tec button{background:#f0f3f1;border-radius:12px;font-size:25px;padding:12px}
+.parc{display:flex;justify-content:center;align-items:center;gap:14px;min-height:50px;font-size:19px;font-weight:600}
+.parc button:not(.link){width:46px;height:46px;border-radius:12px;background:#f0f3f1;font-size:24px}
+.pag{display:flex;justify-content:space-between;gap:10px;width:100%;background:#f0f3f1;border-radius:14px;padding:13px 16px;font-size:18px;margin-top:8px;text-align:left}
+.pag b{color:#0b6b4b;font-weight:600}
+.op{border:2px solid #0b6b4b;color:#0b6b4b;border-radius:12px;padding:11px 4px;font-size:17px;font-weight:600;width:100%}
+.op[aria-pressed=true]{background:#0b6b4b;color:#fff}
+.cart{display:grid;grid-template-columns:1fr 1fr;gap:6px 8px;margin-top:14px}
+.nomec{grid-column:1/3;text-align:left;font-size:18px;padding:4px 0}
+label[hidden]{display:none}
 .topo{align-self:flex-start;padding:10px 10px 10px 0}
 h2{font-size:19px;margin:18px 0 4px}
 .lin{display:flex;width:100%;justify-content:space-between;gap:12px;font-size:18px;padding:14px 0;border-bottom:1px solid #dde3e0;text-align:left}
@@ -44,7 +53,7 @@ input{display:block;width:100%;font-size:20px;padding:12px;margin-top:5px;border
 #erro{color:#b3261e;font-size:17px;margin:0 0 10px}
 .dir{display:flex;justify-content:space-between;margin-top:6px}
 .tira{color:#b3261e}
-@media(max-height:720px){#app{padding-top:calc(8px + env(safe-area-inset-top));padding-bottom:calc(10px + env(safe-area-inset-bottom))}.num{font-size:40px;margin:0}.topo{padding:6px 10px 6px 0}.cats{gap:7px;margin:9px 0}.cats button{padding:8px 4px}.tec{gap:6px}.tec button{padding:7px;font-size:23px}}
+@media(max-height:720px){#app{padding-top:calc(8px + env(safe-area-inset-top));padding-bottom:calc(10px + env(safe-area-inset-bottom))}.num{font-size:40px;margin:0}.topo{padding:6px 10px 6px 0}.cats{gap:7px;margin:9px 0}.cats button{padding:8px 4px}.parc{min-height:40px}.parc button{padding-top:4px;padding-bottom:4px}.parc button:not(.link){height:38px}.m{font-size:17px}.dica{display:none}.pag{padding:7px 14px;margin-top:4px}.tec{gap:6px}.tec button{padding:4px;font-size:23px}}
 </style>
 </head>
 <body>
@@ -52,11 +61,12 @@ input{display:block;width:100%;font-size:20px;padding:12px;margin-top:5px;border
 <dialog id="dlg" aria-labelledby="dlgT"><form id="form" novalidate>
 <h2 id="dlgT" style="margin-top:0"></h2>
 <label>Nome<input id="nome" maxlength="30" autocomplete="off"></label>
-<label>Valor por mês<input id="valor" inputmode="decimal" placeholder="0,00" autocomplete="off"></label>
+<label id="lValor">Valor por mês<input id="valor" inputmode="decimal" placeholder="0,00" autocomplete="off"></label>
 <p id="erro" role="alert" hidden></p>
 <button class="cheio">Salvar</button>
 <div class="dir"><button type="button" class="link" id="cancelar">Cancelar</button><button type="button" class="link tira" id="tirar">Remover</button></div>
 </form></dialog>
+<dialog id="pg" aria-labelledby="pgT"><h2 id="pgT" style="margin-top:0">Pagou com</h2><div id="pgLista"></div><div class="dir"><button type="button" class="link">Fechar</button></div></dialog>
 <script src="config.js"></script>
 <script src="drive.js"></script>
 <script src="app.js"></script>
