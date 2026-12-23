@@ -12,6 +12,13 @@ const R = c => (c / 100).toLocaleString("pt-BR", { style: "currency", currency: 
 const p2 = n => String(n).padStart(2, "0");
 const hoje = () => { const d = new Date(); return d.getFullYear() + "-" + p2(d.getMonth() + 1) + "-" + p2(d.getDate()); };
 const vivos = tipo => Object.values(reg).filter(r => r.tipo === tipo && !r.del);
+// Conta de todo mês pode ter valor fixo, valor que muda todo mês (varia; mes = mês em que foi preenchido) ou valer só em um mês (só mes, ex.: 13º).
+// Varia e ainda não preenchida neste mês: renda conta zero; gasto conta o último valor. Assim o app nunca mostra dinheiro que não veio.
+const velho = f => !!f.varia && f.mes !== hoje().slice(0, 7);
+const valendo = () => { const m = hoje().slice(0, 7); return vivos("fixo").filter(f => !f.mes || f.mes === m || f.varia && f.lado === "sai"); };
+const naTela = () => { const m = hoje().slice(0, 7); return vivos("fixo").filter(f => !f.mes || f.mes === m || f.varia); };
+const obs = f => velho(f) ? (f.lado === "sai" ? "valor de " + nomeMes(f.mes) : "falta preencher") : f.varia ? "muda todo mês" : f.mes ? "só em " + nomeMes(f.mes) : "";
+const nomeMes = m => MESES[Number(m.slice(5, 7)) - 1];
 const soma = l => l.reduce((s, r) => s + r.valor, 0);
 // "1.234,56", "1234.56", "1.200" e "45" viram centavos; inválido = 0
 function centavos(s) {
@@ -43,15 +50,17 @@ const outra = () => pessoas().find(p => p.id !== eu());
 const dono = r => r.de === "nos" || r.de === "p-2" ? r.de : "p-1";
 const nomeDono = d => d === "nos" ? "Nosso" : d === eu() ? "Meu" : reg[d].nome;
 const selo = r => { const d = dono(r); return `<span class="dono ${d === "nos" ? "nos" : d === eu() ? "" : "outra"}">${esc(nomeDono(d))}</span>`; };
-const renda = p => soma(vivos("fixo").filter(f => f.lado === "entra" && dono(f) === p));
+const renda = p => soma(valendo().filter(f => f.lado === "entra" && dono(f) === p));
 // Parte de cada um no que é dos dois, conforme a renda. Sem renda nenhuma, metade.
 function cota(p) { const a = renda("p-1"), b = renda("p-2"); return a + b ? (p === "p-1" ? a : b) / (a + b) : 0.5; }
 function resumo() {
-  const m = hoje().slice(0, 7), fx = vivos("fixo"), sai = fx.filter(f => f.lado === "sai"), gs = vivos("gasto"), e = eu();
+  const m = hoje().slice(0, 7), fx = valendo(), sai = fx.filter(f => f.lado === "sai"), gs = vivos("gasto");
   const total = q => soma(sai.filter(q)) + gs.filter(q).reduce((s, g) => s + noMes(g, m), 0);
-  if (!e) { const entra = soma(fx.filter(f => f.lado === "entra")); return { entra, sobra: entra - total(() => true) }; }
-  const n = total(r => dono(r) === "nos"), p1 = Math.round(n * cota("p-1")), entra = renda(e);
-  return { entra, sobra: entra - total(r => dono(r) === e) - (e === "p-1" ? p1 : n - p1) };
+  const entra = soma(fx.filter(f => f.lado === "entra")), geral = { entra, sobra: entra - total(() => true) };
+  if (!eu()) return geral;
+  // com a separação ligada: o total dos dois e a sobra de cada um (as duas somam o total)
+  const n = total(r => dono(r) === "nos"), p1 = Math.round(n * cota("p-1"));
+  return { ...geral, cada: pessoas().map(p => ({ nome: p.nome, sobra: renda(p.id) - total(r => dono(r) === p.id) - (p.id === "p-1" ? p1 : n - p1) })) };
 }
 
 // Lista pronta que chegou pelo Drive: aceita só campos conhecidos e válidos. Cada arquivo entra uma vez (registro "lote").
@@ -93,9 +102,10 @@ function comLista() {
   return o;
 }
 // Quanto dá por dia até o fim do mês, contando hoje, em reais inteiros (para baixo).
-function porDia(sobra) {
+function porDia(sobra, curto) {
   const d = new Date(), fim = new Date(d.getFullYear(), d.getMonth() + 1, 0).getDate(), dias = fim - d.getDate() + 1;
   const v = "R$ " + Math.floor(sobra / dias / 100).toLocaleString("pt-BR");
+  if (curto) return dias === 1 ? v + " para hoje" : v + " por dia";
   return dias === 1 ? `Dá ${v} para hoje, último dia do mês` : `Dá ${v} por dia até o dia ${fim}`;
 }
 function render() {
@@ -138,19 +148,19 @@ function render() {
       }).join("")}${deb ? `<div><b>Débito, fora do total</b><b>${R(deb)}</b></div>` : ""}${l.length || fx.length ? "" : "Nada neste mês"}</div>`);
     }).join("") || `<div class="m" style="text-align:left;margin-top:12px">Nenhum cartão ainda. Para adicionar, toque em + Gastei e depois em Trocar.</div>`);
   } else if (tela === "separar" && eu()) {
-    const m = hoje().slice(0, 7), fx = vivos("fixo"), fim = g => { const [y, mm] = g.data.split("-").map(Number), k = y * 12 + mm - 2 + (g.parc || 1); return Math.floor(k / 12) + "-" + p2(k % 12 + 1); };
+    const m = hoje().slice(0, 7), fx = naTela(), fim = g => { const [y, mm] = g.data.split("-").map(Number), k = y * 12 + mm - 2 + (g.parc || 1); return Math.floor(k / 12) + "-" + p2(k % 12 + 1); };
     const gs = vivos("gasto").filter(g => fim(g) >= m).sort((x, y) => y.data.localeCompare(x.data) || x.id.localeCompare(y.id));
     const bloco = (t, l, nome, val) => !l.length ? "" : `<h2>${t}</h2>` + l.map(r => `<button class="lin" data-troca="${esc(r.id)}"><span>${esc(nome(r))} <i>${R(val(r))}</i></span>${selo(r)}</button>`).join("");
     const pc = Math.round(cota(eu()) * 100), falta = pessoas().filter(p => !renda(p.id));
     a.innerHTML = `<button class="link topo" data-ir="mes">‹ Voltar</button><h2>De quem é cada um</h2>
       <div class="m" style="text-align:left">Toque para trocar.<br>${falta.length ? `Falta cadastrar quanto entra para ${esc(falta.map(p => p.nome).join(" e "))}. Sem isso, a divisão do Nosso não está certa.` : `Nosso, conforme a renda: você paga ${pc}% e ${esc(outra().nome)} ${100 - pc}%.`}</div>` +
-      bloco("Entra todo mês", fx.filter(f => f.lado === "entra"), f => f.nome, f => f.valor) + bloco("Sai todo mês", fx.filter(f => f.lado === "sai"), f => f.nome, f => f.valor) +
+      bloco("Entra", fx.filter(f => f.lado === "entra"), f => f.nome + (obs(f) ? ", " + obs(f) : ""), f => f.valor) + bloco("Sai todo mês", fx.filter(f => f.lado === "sai"), f => f.nome, f => f.valor) +
       bloco("Gastos", gs, g => g.data.slice(8) + "/" + g.data.slice(5, 7) + " " + (g.desc || g.cat) + (g.parc ? " " + g.parc + "×" : ""), g => parcela(g.valor, g.parc || 1, 0)) +
       `<button class="link esq" data-nomes>Mudar nomes</button><button class="link esq" data-sou="${outra().id}">Este celular é de ${esc(outra().nome)}</button>`;
   } else if (tela === "mes") {
-    const lado = (l, t) => `<h2>${t}</h2>` + vivos("fixo").filter(f => f.lado === l).map(f => `<button class="lin" data-fixo="${esc(f.id)}"><span>${esc(f.nome)}${eu() ? " " + selo(f) : ""}</span><b>${R(f.valor)}</b></button>`).join("") +
+    const lado = (l, t) => `<h2>${t}</h2>` + naTela().filter(f => f.lado === l).map(f => `<button class="lin" data-fixo="${esc(f.id)}"><span>${esc(f.nome)}${obs(f) ? ` <i>${obs(f)}</i>` : ""}${eu() ? " " + selo(f) : ""}</span><b>${velho(f) ? "Preencher" : R(f.valor)}</b></button>`).join("") +
       `<button class="link esq" data-novo="${l}">+ Adicionar</button>`;
-    a.innerHTML = `<button class="link topo" data-ir="inicio">‹ Voltar</button>` + lado("entra", "Entra todo mês") + lado("sai", "Sai todo mês") +
+    a.innerHTML = `<button class="link topo" data-ir="inicio">‹ Voltar</button>` + lado("entra", "Entra") + lado("sai", "Sai todo mês") +
       (eu() ? `<button class="link esq" data-ir="separar" style="margin-top:22px">De quem é cada gasto</button>` : `<button class="link esq" data-nomes style="margin-top:22px">Separar por pessoa</button>`) +
       (arq ? (meu ? `<button class="link esq" data-junto style="margin-top:22px">Usar junto com outra pessoa</button>` : `<div class="m" style="margin-top:28px;text-align:left">Controle usado por vocês dois</div>`) : "") +
       (loc.ler("recusados", []).length ? `<button class="link esq" data-aceitar>Ver convite recusado</button>` : "");
@@ -158,8 +168,9 @@ function render() {
     const r = resumo(), u = reg[loc.ler("ultimo", "")], txt = R(Math.abs(r.sobra));
     const g = DEMO ? "Demonstração" : { ok: "Guardado no Google Drive", indo: "Guardando…", erro: "Não consegui guardar no Drive. Está salvo neste aparelho" }[estado];
     a.innerHTML = `<div class="meio">` + (r.entra
-      ? `<div class="m">${r.sobra < 0 ? "Vai faltar" : "Vai sobrar"} em ${MESES[new Date().getMonth()]}</div><div class="num ${r.sobra < 0 ? "falta" : ""} ${txt.length > 11 ? "longo" : ""}">${txt}</div>${r.sobra >= 0 ? `<div class="m">${porDia(r.sobra)}</div>` : ""}`
+      ? `<div class="m">${r.sobra < 0 ? "Vai faltar" : "Vai sobrar"} em ${MESES[new Date().getMonth()]}</div><div class="num ${r.sobra < 0 ? "falta" : ""} ${txt.length > 11 ? "longo" : ""}">${txt}</div>${r.cada ? `<div class="cada">${r.cada.map(p => `<div><span>${esc(p.nome)}</span><span>${p.sobra < 0 ? `falta <b class="falta">${R(-p.sobra)}</b>` : `pode gastar <b>${R(p.sobra)}</b><small>${porDia(p.sobra, true)}</small>`}</span></div>`).join("")}</div>` : r.sobra >= 0 ? `<div class="m">${porDia(r.sobra)}</div>` : ""}`
       : `<div class="m">Para começar, diga quanto entra por mês</div>`) + `</div>
+      ${naTela().some(velho) ? `<button class="pag" data-ir="mes"><span>Falta preencher valor de ${MESES[new Date().getMonth()]}</span><b>Ver</b></button>` : ""}
       ${chegou ? `<button class="pag" data-ir="lista"><span>Chegou uma lista de lançamentos</span><b>Ver</b></button>` : ""}
       <div class="ult">${u && !u.del ? `<span>${esc(u.cat)} ${R(u.valor)}${u.parc > 1 ? ` em ${u.parc}×` : ""}${nomePag(u) ? " · " + esc(nomePag(u)) : ""}</span><button class="link" data-desfazer>Desfazer</button>` : ""}</div>
       ${r.entra ? `<button class="cheio" data-ir="gastei">+ Gastei</button><div class="duo"><button class="link" data-ir="mes">Todo mês</button><button class="link" data-ir="cartoes">Cartões</button></div>` : `<button class="cheio" data-ir="mes">Começar</button>`}
@@ -191,9 +202,13 @@ function abrirFixo(f) {
   const cartao = f.tipo === "cartao"; $("lValor").hidden = cartao; $("lCart").hidden = f.lado !== "sai" || !vivos("cartao").length;
   $("fcart").innerHTML = `<option value="">Conta ou Pix</option>` + vivos("cartao").map(c => `<option value="${esc(c.id)}">${esc(c.nome)} crédito</option>`).join("");
   $("fcart").value = f.cartao && reg[f.cartao] && !reg[f.cartao].del ? f.cartao : "";
-  $("dlgT").textContent = cartao ? "Cartão" : f.lado === "entra" ? "Entra todo mês" : "Sai todo mês";
+  $("dlgT").textContent = cartao ? "Cartão" : f.lado === "entra" ? "Entra" : "Sai todo mês";
   $("nome").value = f.nome || ""; $("nome").placeholder = cartao ? "Ex.: Nubank da Ana" : f.lado === "entra" ? "Ex.: Salário" : "Ex.: Aluguel";
   $("valor").value = f.valor ? (f.valor / 100).toFixed(2).replace(".", ",") : "";
+  const mm = !f.varia && f.mes || hoje().slice(0, 7);
+  $("lMes").hidden = cartao; $("fmes").innerHTML = `<option value="">É igual todo mês</option><option value="varia">Muda todo mês</option>` + (f.lado === "entra" ? `<option value="so">É só em ${nomeMes(mm)}</option>` : ""); $("fmes").value = f.varia ? "varia" : f.mes ? "so" : "";
+  if (velho(f)) $("valor").value = "";
+  $("lValor").firstChild.data = f.varia ? "Valor de " + nomeMes(hoje()) : "Valor";
   $("erro").hidden = true; $("tirar").hidden = !f.id;
   $("dlg").showModal();
 }
@@ -236,7 +251,7 @@ $("form").addEventListener("submit", e => {
   const cartao = edit.tipo === "cartao", nome = $("nome").value.trim(), valor = centavos($("valor").value);
   if (!nome || !(cartao || valor)) { $("erro").textContent = nome ? "Digite um valor, como 1200 ou 89,90." : "Digite um nome."; $("erro").hidden = false; return; }
   if (cartao) { gravar({ id: edit.id || "c-" + crypto.randomUUID(), tipo: "cartao", nome }); fecharEdit(); return; }
-  gravar({ id: edit.id || "f-" + crypto.randomUUID(), tipo: "fixo", lado: edit.lado, nome, valor, ...($("fcart").value && edit.lado === "sai" ? { cartao: $("fcart").value } : {}), ...(edit.id ? (edit.de ? { de: edit.de } : {}) : eu() ? { de: eu() } : {}) });
+  gravar({ id: edit.id || "f-" + crypto.randomUUID(), tipo: "fixo", lado: edit.lado, nome, valor, ...({ varia: { varia: true, mes: hoje().slice(0, 7) }, so: { mes: edit.varia ? hoje().slice(0, 7) : edit.mes || hoje().slice(0, 7) } }[$("fmes").value] || {}), ...($("fcart").value && edit.lado === "sai" ? { cartao: $("fcart").value } : {}), ...(edit.id ? (edit.de ? { de: edit.de } : {}) : eu() ? { de: eu() } : {}) });
   $("dlg").close(); render();
 });
 function fecharEdit() { $("dlg").close(); render(); if (edit.tipo === "cartao") abrirPag(); }

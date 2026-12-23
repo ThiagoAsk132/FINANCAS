@@ -45,6 +45,7 @@ label[hidden]{display:none}
 .dono{display:inline-block;font-size:15px;font-weight:600;border-radius:9px;padding:3px 9px;background:#f0f3f1;color:#1c2b26;margin-left:6px;white-space:nowrap}
 .dono.nos{background:#0b6b4b;color:#fff}
 .dono.outra{background:#fff;box-shadow:inset 0 0 0 2px #0b6b4b;color:#0b6b4b}
+.cada{display:grid;gap:8px;margin-top:18px}.cada>div{display:flex;justify-content:space-between;align-items:center;gap:12px;background:#f0f3f1;border-radius:14px;padding:12px 16px;font-size:19px}.cada span:last-child{text-align:right}.cada b{color:#0b6b4b;white-space:nowrap}.cada b.falta{color:#b3261e}.cada small{display:block;font-size:16px;color:#5b6b65}
 .duo{display:grid;grid-template-columns:1fr 1fr}
 .lin i{font-style:normal;white-space:nowrap;color:#5b6b65}
 .itens{background:#f0f3f1;border-radius:0 0 12px 12px;padding:6px 14px;font-size:17px}
@@ -71,6 +72,7 @@ input,select{display:block;width:100%;font-size:20px;padding:12px;margin-top:5px
 <h2 id="dlgT" style="margin-top:0"></h2>
 <label>Nome<input id="nome" maxlength="30" autocomplete="off"></label>
 <label id="lValor">Valor por mês<input id="valor" inputmode="decimal" placeholder="0,00" autocomplete="off"></label>
+<label id="lMes">Esse valor<select id="fmes"></select></label>
 <label id="lCart">Sai de onde<select id="fcart"></select></label>
 <p id="erro" role="alert" hidden></p>
 <button class="cheio">Salvar</button>
