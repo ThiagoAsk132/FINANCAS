@@ -5,6 +5,7 @@ const $ = id => document.getElementById(id);
 const CATS = ["Mercado", "Comer fora", "Transporte", "Casa", "Outros"];
 const MESES = ["janeiro", "fevereiro", "março", "abril", "maio", "junho", "julho", "agosto", "setembro", "outubro", "novembro", "dezembro"];
 let reg = loc.ler("reg", {}), tela = "inicio", dig = "", parc = 1, estado = "", edit = null, aberto = "", chegou = null, de = "";
+let sim = "";   // valor digitado na simulação de compra
 let pag = loc.ler("pag", { forma: "pix" });   // última forma de pagamento usada neste aparelho
 
 const esc = s => String(s ?? "").replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
@@ -69,6 +70,35 @@ function resumo() {
   return { ...geral, cada };
 }
 
+// Próximos meses: o que já está comprometido em cada um e quanto fica livre depois de reservar o dia a dia (mercado, comer fora, transporte).
+// Renda que muda todo mês não conta: ela ainda não é certa.
+const avista = (g, x) => (g.parc || 1) === 1 && (g.forma === "credito" ? mesMais(g.data.slice(0, 7), 1) : g.data.slice(0, 7)) === x;
+function diaADia() {
+  const r = reg["dia-a-dia"]; if (r && !r.del) return r.valor;
+  const m = hoje().slice(0, 7), t = x => soma(vivos("gasto").filter(g => (g.parc || 1) === 1 && g.data.slice(0, 7) === x));
+  return Math.max(t(m), t(mesMais(m, -1)));
+}
+function futuro(k) {
+  const m = mesMais(hoje().slice(0, 7), k), ant = mesMais(m, -1), sai = x => valendo(x).filter(f => f.lado === "sai");
+  const contas = sai(m).filter(f => !f.cartao), fcart = sai(ant).filter(f => f.cartao), gs = vivos("gasto");
+  const vista = soma(gs.filter(g => avista(g, m)));
+  const parcelas = gs.filter(g => g.parc > 1).map(g => { const x = g.forma === "credito" ? ant : m, [a, b] = g.data.split("-").map(Number), [c, d] = x.split("-").map(Number); return { nome: g.desc || g.cat, k: (c - a) * 12 + d - b + 1, n: g.parc, valor: noMes(g, x) }; }).filter(p => p.valor).sort((x, y) => y.valor - x.valor);
+  const ja = soma(contas) + soma(fcart) + soma(parcelas) + vista, reserva = Math.max(0, diaADia() - vista);
+  return { m, contas: soma(contas), fcart: soma(fcart), parcelas, vista, ja, reserva, livre: soma(valendo(m).filter(f => f.lado === "entra")) - ja - reserva };
+}
+// Compra no crédito feita hoje: a 1ª parcela cai no mês que vem. Cabe sem apertar = a parcela usa no máximo metade do que fica livre em cada mês.
+function simular(v) {
+  if (!v) return "Digite o valor da compra.";
+  const f = [...Array(24)].map((_, i) => futuro(i + 1)), apertado = l => l.reduce((a, b) => b.livre < a.livre ? b : a);
+  for (let n = 1; n <= 24; n++) {
+    if (!f.slice(0, n).every((x, k) => parcela(v, n, k) * 2 <= x.livre)) continue;
+    const p = apertado(f.slice(0, n)), k = f.indexOf(p);
+    return `<strong>${n === 1 ? `Cabe em 1×, ${R(v)}` : `Cabe em ${n}× de ${R(parcela(v, n, 1))}`}</strong><br>${n === 1 ? `Paga em ${nomeMes(p.m)}.` : `De ${nomeMes(f[0].m)} a ${nomeMes(f[n - 1].m)}. Menos parcelas que isso aperta.`}<br>Mês mais apertado: ${nomeMes(p.m)}, ainda ficam ${R(p.livre - parcela(v, n, k))}.`;
+  }
+  const p = apertado(f.slice(0, 12));
+  return `<strong class="falta">Agora não cabe sem apertar</strong><br>${p.livre <= 0 ? `Em ${nomeMes(p.m)} já faltam ${R(-p.livre)}.` : `O mês mais apertado é ${nomeMes(p.m)}: só ficam livres ${R(p.livre)}.`}`;
+}
+
 // Lista pronta que chegou pelo Drive: aceita só campos conhecidos e válidos. Cada arquivo entra uma vez (registro "lote").
 function limpar(r) {
   const cent = v => Number.isInteger(v) && v > 0 && v < 1e9, txt = (s, n) => String(s || "").trim().slice(0, n);
@@ -115,6 +145,7 @@ function porDia(sobra, curto) {
   return dias === 1 ? `Dá ${v} para hoje, último dia do mês` : `Dá ${v} por dia até o dia ${fim}`;
 }
 function render() {
+  if (tela === "futuro" && document.activeElement && ["simV", "diaV"].includes(document.activeElement.id)) return;   // não apaga o que a pessoa está digitando
   const a = $("app");
   if (pessoas().length === 2 && !eu()) {
     a.innerHTML = `<div class="meio"><h2 style="text-align:center;font-size:24px">Este celular é de quem?</h2>${pessoas().map(p => `<button class="cheio" data-sou="${p.id}" style="margin-top:14px">${esc(p.nome)}</button>`).join("")}</div>`;
@@ -163,6 +194,17 @@ function render() {
       bloco("Entra", fx.filter(f => f.lado === "entra"), f => f.nome + (obs(f) ? ", " + obs(f) : ""), f => f.valor) + bloco("Sai todo mês", fx.filter(f => f.lado === "sai"), f => f.nome, f => f.valor) +
       bloco("Gastos", gs, g => g.data.slice(8) + "/" + g.data.slice(5, 7) + " " + (g.desc || g.cat) + (g.parc ? " " + g.parc + "×" : ""), g => parcela(g.valor, g.parc || 1, 0)) +
       `<button class="link esq" data-nomes>Mudar nomes</button><button class="link esq" data-sou="${outra().id}">Este celular é de ${esc(outra().nome)}</button>`;
+  } else if (tela === "futuro") {
+    const l = [...Array(12)].map((_, i) => futuro(i + 1)), muda = vivos("fixo").filter(f => f.lado === "entra" && f.varia).map(f => f.nome);
+    const it = (n, v) => v ? `<div><span>${n}</span><span>${R(v)}</span></div>` : "";
+    a.innerHTML = `<button class="link topo" data-ir="inicio">‹ Voltar</button><h2>Quero comprar parcelado</h2>
+      <label class="campo"><span>Valor da compra</span><input id="simV" inputmode="decimal" autocomplete="off" placeholder="1000" value="${esc(sim)}"></label>
+      <div class="cabe" id="simR" aria-live="polite">${simular(centavos(sim || "0"))}</div>
+      <h2>Próximos meses</h2>
+      <label class="campo"><span>Reserva do dia a dia, por mês</span><input id="diaV" inputmode="decimal" autocomplete="off" value="${(diaADia() / 100).toFixed(2).replace(".", ",")}"></label>
+      <div class="m" style="text-align:left">Mercado, comer fora, transporte e outros.${muda.length ? ` Não conta renda que muda todo mês: ${esc(muda.join(", "))}.` : ""}</div>` +
+      l.map(x => { const ab = aberto === x.m; return `<button class="lin" data-abrir="${x.m}" aria-expanded="${ab}"><span>${nomeMes(x.m)} <i>${ab ? "▴" : "▾"}<br>já tem ${R(x.ja)}</i></span><b class="${x.livre < 0 ? "falta" : ""}">${x.livre < 0 ? "falta " : "livre "}${R(Math.abs(x.livre))}</b></button>` + (!ab ? "" :
+        `<div class="itens">${it("Contas de todo mês", x.contas)}${it("Contas no cartão", x.fcart)}${it("Compras à vista já feitas", x.vista)}${x.parcelas.map(p => it(`${esc(p.nome)} ${p.k}/${p.n}`, p.valor)).join("")}${it("Reserva do dia a dia", x.reserva)}</div>`); }).join("");
   } else if (tela === "mes") {
     const lado = (l, t) => `<h2>${t}</h2>` + naTela().filter(f => f.lado === l).map(f => `<button class="lin" data-fixo="${esc(f.id)}"><span>${esc(f.nome)}${obs(f) ? ` <i>${obs(f)}</i>` : ""}${eu() ? " " + selo(f) : ""}</span><b>${velho(f) ? "Preencher" : R(f.valor)}</b></button>`).join("") +
       `<button class="link esq" data-novo="${l}">+ Adicionar</button>`;
@@ -179,10 +221,15 @@ function render() {
       ${naTela().some(velho) ? `<button class="pag" data-ir="mes"><span>Falta preencher valor de ${MESES[new Date().getMonth()]}</span><b>Ver</b></button>` : ""}
       ${chegou ? `<button class="pag" data-ir="lista"><span>Chegou uma lista de lançamentos</span><b>Ver</b></button>` : ""}
       <div class="ult">${u && !u.del ? `<span>${esc(u.cat)} ${R(u.valor)}${u.parc > 1 ? ` em ${u.parc}×` : ""}${nomePag(u) ? " · " + esc(nomePag(u)) : ""}</span><button class="link" data-desfazer>Desfazer</button>` : ""}</div>
-      ${r.entra ? `<button class="cheio" data-ir="gastei">+ Gastei</button><div class="duo"><button class="link" data-ir="mes">Todo mês</button><button class="link" data-ir="cartoes">Cartões</button></div>` : `<button class="cheio" data-ir="mes">Começar</button>`}
+      ${r.entra ? `<button class="cheio" data-ir="gastei">+ Gastei</button><div class="duo"><button class="link" data-ir="mes">Todo mês</button><button class="link" data-ir="cartoes">Cartões</button><button class="link" data-ir="futuro">Próximos meses</button></div>` : `<button class="cheio" data-ir="mes">Começar</button>`}
       ${g ? `<div class="m" style="font-size:15px">${g}</div>` : `<button class="link" style="font-size:15px" data-entrar>Entrar no Google para guardar</button>`}`;
   }
 }
+$("app").addEventListener("input", e => { if (e.target.id === "simV") { sim = e.target.value; $("simR").innerHTML = simular(centavos(sim || "0")); } });
+$("app").addEventListener("change", e => {
+  if (e.target.id !== "diaV") return;
+  const v = centavos(e.target.value); e.target.blur(); if (v) gravar({ ...(reg["dia-a-dia"] || {}), id: "dia-a-dia", tipo: "dia", valor: v, del: false }); render();
+});
 function tecla(k) {
   if (k === "⌫") dig = dig.slice(0, -1);
   else if (k === ",") { if (!dig.includes(",")) dig = (dig || "0") + ","; }
@@ -221,7 +268,7 @@ function abrirFixo(f) {
 $("app").addEventListener("click", e => {
   const b = e.target.closest("button"); if (!b) return;
   const d = b.dataset;
-  if (d.abrir) { aberto = aberto === d.abrir ? "" : d.abrir; render(); }
+  if (d.abrir) { if (document.activeElement) document.activeElement.blur(); aberto = aberto === d.abrir ? "" : d.abrir; render(); }
   else if (d.sou) { loc.gravar("eu", d.sou); tela = "inicio"; de = ""; render(); }
   else if (d.de) { de = d.de; render(); }
   else if (d.troca) {
