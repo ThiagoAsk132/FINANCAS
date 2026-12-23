@@ -4,7 +4,7 @@ const { loc, DEMO } = G;
 const $ = id => document.getElementById(id);
 const CATS = ["Mercado", "Comer fora", "Transporte", "Casa", "Outros"];
 const MESES = ["janeiro", "fevereiro", "março", "abril", "maio", "junho", "julho", "agosto", "setembro", "outubro", "novembro", "dezembro"];
-let reg = loc.ler("reg", {}), tela = "inicio", dig = "", parc = 1, estado = "", edit = null, aberto = "";
+let reg = loc.ler("reg", {}), tela = "inicio", dig = "", parc = 1, estado = "", edit = null, aberto = "", chegou = null;
 let pag = loc.ler("pag", { forma: "pix" });   // última forma de pagamento usada neste aparelho
 
 const esc = s => String(s ?? "").replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
@@ -42,6 +42,35 @@ function resumo() {
   return { entra, sobra: entra - soma(fx.filter(f => f.lado === "sai")) - vivos("gasto").reduce((s, g) => s + noMes(g, m), 0) };
 }
 
+// Lista pronta que chegou pelo Drive: aceita só campos conhecidos e válidos. Cada arquivo entra uma vez (registro "lote").
+function limpar(r) {
+  const cent = v => Number.isInteger(v) && v > 0 && v < 1e9, txt = (s, n) => String(s || "").trim().slice(0, n);
+  if (!r || !/^[\w-]{3,60}$/.test(r.id)) return null;
+  const o = { id: r.id, tipo: r.tipo };
+  if (r.tipo === "cartao") return txt(r.nome, 30) ? { ...o, nome: txt(r.nome, 30) } : null;
+  if (!cent(r.valor)) return null;
+  if (r.tipo === "fixo") return ["entra", "sai"].includes(r.lado) && txt(r.nome, 30) ? { ...o, lado: r.lado, nome: txt(r.nome, 30), valor: r.valor } : null;
+  if (r.tipo !== "gasto" || !/^20\d\d-(0[1-9]|1[0-2])-(0[1-9]|[12]\d|3[01])$/.test(r.data) || !CATS.includes(r.cat) || !["pix", "debito", "credito"].includes(r.forma)) return null;
+  if (r.parc !== undefined && !(Number.isInteger(r.parc) && r.parc > 1 && r.parc < 100)) return null;
+  return { ...o, valor: r.valor, data: r.data, cat: r.cat, forma: r.forma, ...(r.cartao ? { cartao: String(r.cartao) } : {}), ...(r.parc ? { parc: r.parc } : {}), ...(txt(r.desc, 40) ? { desc: txt(r.desc, 40) } : {}) };
+}
+// Tira da lista o que já existe aqui com o mesmo nome (conta fixa ou cartão), para não contar em dobro.
+function novos(lista) {
+  const n = s => s.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().trim(), troca = {};
+  const l = lista.filter(r => {
+    if (reg[r.id]) return false;
+    const igual = r.tipo !== "gasto" && vivos(r.tipo).find(x => x.lado === r.lado && n(x.nome) === n(r.nome));
+    if (igual) troca[r.id] = igual.id;
+    return !igual;
+  });
+  return l.map(r => troca[r.cartao] ? { ...r, cartao: troca[r.cartao] } : r);
+}
+function comLista() {
+  const upd = Date.now(), o = { ...reg };
+  for (const r of novos(chegou.lista)) o[r.id] = { ...r, upd };
+  o["lote-" + chegou.id] = { id: "lote-" + chegou.id, tipo: "lote", upd };
+  return o;
+}
 // Quanto dá por dia até o fim do mês, contando hoje, em reais inteiros (para baixo).
 function porDia(sobra) {
   const d = new Date(), fim = new Date(d.getFullYear(), d.getMonth() + 1, 0).getDate(), dias = fim - d.getDate() + 1;
@@ -61,6 +90,18 @@ function render() {
       <div class="m dica">${v ? "Toque em uma e já salva" : "Digite o valor"}</div>
       <div class="cats">${CATS.map(c => `<button data-cat="${c}" ${v ? "" : "disabled"}>${c}</button>`).join("")}</div>
       <div class="tec">${["1", "2", "3", "4", "5", "6", "7", "8", "9", ",", "0", "⌫"].map(k => `<button data-tecla="${k}" ${k === "⌫" ? 'aria-label="Apagar"' : ""}>${k}</button>`).join("")}</div>`;
+  } else if (tela === "lista" && chegou) {
+    const m = hoje().slice(0, 7), l = novos(chegou.lista), antes = resumo().sobra, aqui = reg;
+    reg = comLista(); const depois = resumo().sobra; reg = aqui;
+    const S = v => (v < 0 ? "Vai faltar " : "Vai sobrar ") + R(Math.abs(v));
+    const bloco = (t, x, val) => !x.length ? "" : `<h2>${t}</h2>` + x.map(r => `<div class="lin"><span>${esc(r.nome || r.desc || r.cat)}${r.parc ? ` <i>${r.parc}×</i>` : r.data ? ` <i>${r.data.slice(8)}/${r.data.slice(5, 7)}</i>` : ""}</span><b>${R(val(r))}</b></div>`).join("");
+    const g = l.filter(r => r.tipo === "gasto").sort((x, y) => y.data.localeCompare(x.data)), v = r => r.valor;
+    a.innerHTML = `<button class="link topo" data-ir="inicio">‹ Voltar</button><h2>Lista para colocar no Gastei</h2>
+      <div class="m" style="text-align:left">Hoje: ${S(antes)}<br>Com a lista: <strong>${S(depois)}</strong></div>
+      <button class="cheio" data-colocar style="margin:16px 0 4px">Colocar no Gastei</button>` +
+      bloco("Entra todo mês", l.filter(r => r.lado === "entra"), v) + bloco("Sai todo mês", l.filter(r => r.lado === "sai"), v) +
+      bloco("Parcelas (valor por mês)", g.filter(r => r.parc), r => parcela(r.valor, r.parc, 1)) +
+      bloco("Gastos deste mês", g.filter(r => !r.parc && r.data.slice(0, 7) === m), v) + bloco("Gastos de outros meses", g.filter(r => !r.parc && r.data.slice(0, 7) !== m), v);
   } else if (tela === "cartoes") {
     const m = hoje().slice(0, 7), [ay, am] = m.split("-").map(Number);
     a.innerHTML = `<button class="link topo" data-ir="inicio">‹ Voltar</button><h2>Cartões em ${MESES[am - 1]}</h2>` + (vivos("cartao").map(c => {
@@ -68,7 +109,7 @@ function render() {
       const total = l.reduce((s, g) => s + noMes(g, m), 0), ab = aberto === c.id;
       return `<button class="lin" data-abrir="${esc(c.id)}" aria-expanded="${ab}"><span>${esc(c.nome)} <i>${ab ? "▴" : "▾"}</i></span><b>${R(total)}</b></button>` + (!ab ? "" : `<div class="itens">${l.map(g => {
         const [y, mm, d] = g.data.split("-").map(Number), k = (ay - y) * 12 + am - mm + 1;
-        return `<div><span>${p2(d)}/${p2(mm)} ${esc(g.cat)}${g.parc > 1 ? ` ${k}/${g.parc}` : ""}${g.forma === "debito" ? " · débito" : ""}</span><span>${R(noMes(g, m))}</span></div>`;
+        return `<div><span>${p2(d)}/${p2(mm)} ${esc(g.desc || g.cat)}${g.parc > 1 ? ` ${k}/${g.parc}` : ""}${g.forma === "debito" ? " · débito" : ""}</span><span>${R(noMes(g, m))}</span></div>`;
       }).join("") || "Nada neste mês"}</div>`);
     }).join("") || `<div class="m" style="text-align:left;margin-top:12px">Nenhum cartão ainda. Para adicionar, toque em + Gastei e depois em Trocar.</div>`);
   } else if (tela === "mes") {
@@ -83,6 +124,7 @@ function render() {
     a.innerHTML = `<div class="meio">` + (r.entra
       ? `<div class="m">${r.sobra < 0 ? "Vai faltar" : "Vai sobrar"} em ${MESES[new Date().getMonth()]}</div><div class="num ${r.sobra < 0 ? "falta" : ""} ${txt.length > 11 ? "longo" : ""}">${txt}</div>${r.sobra >= 0 ? `<div class="m">${porDia(r.sobra)}</div>` : ""}`
       : `<div class="m">Para começar, diga quanto entra por mês</div>`) + `</div>
+      ${chegou ? `<button class="pag" data-ir="lista"><span>Chegou uma lista de lançamentos</span><b>Ver</b></button>` : ""}
       <div class="ult">${u && !u.del ? `<span>${esc(u.cat)} ${R(u.valor)}${u.parc > 1 ? ` em ${u.parc}×` : ""}${nomePag(u) ? " · " + esc(nomePag(u)) : ""}</span><button class="link" data-desfazer>Desfazer</button>` : ""}</div>
       ${r.entra ? `<button class="cheio" data-ir="gastei">+ Gastei</button><div class="duo"><button class="link" data-ir="mes">Todo mês</button><button class="link" data-ir="cartoes">Cartões</button></div>` : `<button class="cheio" data-ir="mes">Começar</button>`}
       ${g ? `<div class="m" style="font-size:15px">${g}</div>` : `<button class="link" style="font-size:15px" data-entrar>Entrar no Google para guardar</button>`}`;
@@ -123,6 +165,11 @@ $("app").addEventListener("click", e => {
   if (d.abrir) { aberto = aberto === d.abrir ? "" : d.abrir; render(); }
   else if (d.ir) { tela = d.ir; aberto = ""; dig = ""; parc = 1; render(); }
   else if (d.tecla) tecla(d.tecla);
+  else if ("colocar" in d) {
+    reg = comLista(); chegou = null; tela = "inicio";
+    if (!loc.gravar("reg", reg)) alert("Não consegui salvar neste aparelho. Libere espaço e tente de novo.");
+    render(); sincronizar();
+  }
   else if ("pag" in d) abrirPag();
   else if (d.parc) { parc = Math.min(24, Math.max(1, parc + Number(d.parc))); render(); }
   else if (d.cat) {
@@ -188,9 +235,17 @@ async function sincronizar() {
     reg = mesclar(reg, remoto); loc.gravar("reg", reg);
     if (Object.values(reg).some(r => !remoto[r.id] || remoto[r.id].upd !== r.upd)) await G.subir(id, reg);
     estado = "ok";
+    if (tela !== "lista") try {   // se a lista falhar, o resto continua guardado
+      const novo = (await G.entradas()).find(x => !reg["lote-" + x]);
+      if (!novo) chegou = null;
+      else if (!chegou || chegou.id !== novo) {
+        const lista = Object.values(await G.baixar(novo)).map(limpar).filter(Boolean);
+        chegou = lista.length ? { id: novo, lista } : null;
+      }
+    } catch (e) { console.error(e); }
   } catch (e) { estado = e instanceof G.SemLogin ? "" : "erro"; if (estado) console.error(e); }
   rodando = false;
-  if (tela !== "gastei") render();
+  if (tela !== "gastei" && tela !== "lista") render();
   if (deNovo) { deNovo = false; sincronizar(); }
 }
 function acordar() { if (document.visibilityState !== "visible") return; if (tela === "inicio" && G.podeRenovar()) return G.entrar(true); if (tela === "inicio") render(); sincronizar(); }

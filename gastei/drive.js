@@ -1,6 +1,6 @@
 // Armazenamento no aparelho e arquivo no Google Drive.
 // Escopo drive: necessário para enxergar o arquivo que a outra pessoa compartilhou.
-// O app só procura, lê e grava arquivos chamados GASTEI.json.
+// O app só grava em arquivos chamados GASTEI.json e só lê esses e os GASTEI-ENTRADA.json.
 (() => {
 "use strict";
 const CFG = window.G_CONFIG;
@@ -78,6 +78,11 @@ async function quemSou() {
 async function criar() {
   return (await (await api(API + "?fields=id", { method: "POST", headers: JS, body: JSON.stringify({ name: CFG.ARQUIVO, mimeType: "application/json" }) })).json()).id;
 }
+// Lista pronta para entrar no Gastei. Só vale arquivo do próprio usuário: um compartilhado por outra pessoa é ignorado.
+async function entradas() {
+  const q = encodeURIComponent("name = '" + CFG.ENTRADA + "' and 'me' in owners and trashed = false");
+  return (await (await api(API + "?q=" + q + "&orderBy=createdTime&pageSize=20&fields=files(id,ownedByMe)")).json()).files.filter(f => f.ownedByMe).map(f => f.id);
+}
 async function baixar(id) {
   const t = await (await api(API + "/" + id + "?alt=media")).text();
   return t.trim() ? JSON.parse(t).registros || {} : {};   // arquivo estragado dá erro e nunca é sobrescrito
@@ -85,5 +90,5 @@ async function baixar(id) {
 async function subir(id, registros) {
   await api(UP + "/" + id + "?uploadType=media", { method: "PATCH", headers: JS, body: JSON.stringify({ formato: "gastei-1", registros }) });
 }
-window.G = { DEMO, loc, SemLogin, token, entrar, podeRenovar, lerRetorno, achar, criar, baixar, subir, compartilhar, quemSou };
+window.G = { DEMO, loc, SemLogin, token, entrar, podeRenovar, lerRetorno, achar, entradas, criar, baixar, subir, compartilhar, quemSou };
 })();
