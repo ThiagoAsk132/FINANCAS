@@ -14,7 +14,7 @@
 <style>
 *{box-sizing:border-box}
 body{margin:0;background:#fff;color:#1c2b26;font-family:system-ui,"Segoe UI",sans-serif}
-button,input{font:inherit;color:inherit}
+button,input,select{font:inherit;color:inherit}
 button{border:0;background:none;cursor:pointer;touch-action:manipulation}
 button:focus-visible,input:focus-visible{outline:3px solid #1c2b26;outline-offset:2px}
 #app{max-width:440px;height:100dvh;margin:auto;overflow:auto;display:flex;flex-direction:column;padding:calc(20px + env(safe-area-inset-top)) 22px calc(18px + env(safe-area-inset-bottom))}
@@ -41,6 +41,10 @@ button:focus-visible,input:focus-visible{outline:3px solid #1c2b26;outline-offse
 .cart{display:grid;grid-template-columns:1fr 1fr;gap:6px 8px;margin-top:14px}
 .nomec{grid-column:1/3;text-align:left;font-size:18px;padding:4px 0}
 label[hidden]{display:none}
+.tres{display:grid;grid-template-columns:repeat(3,1fr);gap:6px;margin-top:8px}.tres .op{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.dono{display:inline-block;font-size:15px;font-weight:600;border-radius:9px;padding:3px 9px;background:#f0f3f1;color:#1c2b26;margin-left:6px;white-space:nowrap}
+.dono.nos{background:#0b6b4b;color:#fff}
+.dono.outra{background:#fff;box-shadow:inset 0 0 0 2px #0b6b4b;color:#0b6b4b}
 .duo{display:grid;grid-template-columns:1fr 1fr}
 .lin i{font-style:normal;white-space:nowrap;color:#5b6b65}
 .itens{background:#f0f3f1;border-radius:0 0 12px 12px;padding:6px 14px;font-size:17px}
@@ -54,11 +58,11 @@ h2{font-size:19px;margin:18px 0 4px}
 dialog{width:min(92vw,400px);border:0;border-radius:20px;padding:22px}
 dialog::backdrop{background:#1c2b2688}
 label{display:block;font-size:17px;margin-bottom:14px}
-input{display:block;width:100%;font-size:20px;padding:12px;margin-top:5px;border:1px solid #75847e;border-radius:12px;background:#fff}
+input,select{display:block;width:100%;font-size:20px;padding:12px;margin-top:5px;border:1px solid #75847e;border-radius:12px;background:#fff}
 #erro{color:#b3261e;font-size:17px;margin:0 0 10px}
 .dir{display:flex;justify-content:space-between;margin-top:6px}
 .tira{color:#b3261e}
-@media(max-height:720px){#app{padding-top:calc(8px + env(safe-area-inset-top));padding-bottom:calc(10px + env(safe-area-inset-bottom))}.num{font-size:40px;margin:0}.topo{padding:6px 10px 6px 0}.cats{gap:7px;margin:9px 0}.cats button{padding:8px 4px}.parc{min-height:40px}.parc button{padding-top:4px;padding-bottom:4px}.parc button:not(.link){height:38px}.m{font-size:17px}.dica{display:none}.pag{padding:7px 14px;margin-top:4px}.tec{gap:6px}.tec button{padding:4px;font-size:23px}}
+@media(max-height:720px){#app{padding-top:calc(8px + env(safe-area-inset-top));padding-bottom:calc(10px + env(safe-area-inset-bottom))}.num{font-size:40px;margin:0}.topo{padding:6px 10px 6px 0}.cats{gap:7px;margin:9px 0}.cats button{padding:8px 4px}.parc{min-height:40px}.parc button{padding-top:4px;padding-bottom:4px}.parc button:not(.link){height:38px}.m{font-size:17px}.dica{display:none}.pag{padding:7px 14px;margin-top:4px}.tres{margin-top:4px}.tres .op{padding:5px 4px}.tec{gap:6px}.tec button{padding:4px;font-size:23px}}
 </style>
 </head>
 <body>
@@ -67,6 +71,7 @@ input{display:block;width:100%;font-size:20px;padding:12px;margin-top:5px;border
 <h2 id="dlgT" style="margin-top:0"></h2>
 <label>Nome<input id="nome" maxlength="30" autocomplete="off"></label>
 <label id="lValor">Valor por mês<input id="valor" inputmode="decimal" placeholder="0,00" autocomplete="off"></label>
+<label id="lCart">Sai de onde<select id="fcart"></select></label>
 <p id="erro" role="alert" hidden></p>
 <button class="cheio">Salvar</button>
 <div class="dir"><button type="button" class="link" id="cancelar">Cancelar</button><button type="button" class="link tira" id="tirar">Remover</button></div>
@@ -79,6 +84,14 @@ input{display:block;width:100%;font-size:20px;padding:12px;margin-top:5px;border
 <p id="erroJ" role="alert" style="color:#b3261e" hidden></p>
 <button class="cheio" id="jtOk">Compartilhar</button>
 <div class="dir"><button type="button" class="link" id="jtFechar">Cancelar</button></div>
+</form></dialog>
+<dialog id="pe" aria-labelledby="peT"><form id="peForm" novalidate>
+<h2 id="peT" style="margin-top:0">Separar por pessoa</h2>
+<label>Seu nome<input id="n1" maxlength="15" autocomplete="off"></label>
+<label>Nome da outra pessoa<input id="n2" maxlength="15" autocomplete="off"></label>
+<p style="font-size:16px;color:#5b6b65" id="peD">O que já está lançado começa como seu. Depois é só tocar em cada um para trocar.</p>
+<button class="cheio">Salvar</button>
+<div class="dir"><button type="button" class="link" id="peFechar">Cancelar</button></div>
 </form></dialog>
 <script src="config.js"></script>
 <script src="drive.js"></script>

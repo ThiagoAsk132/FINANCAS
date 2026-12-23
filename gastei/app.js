@@ -4,7 +4,7 @@ const { loc, DEMO } = G;
 const $ = id => document.getElementById(id);
 const CATS = ["Mercado", "Comer fora", "Transporte", "Casa", "Outros"];
 const MESES = ["janeiro", "fevereiro", "março", "abril", "maio", "junho", "julho", "agosto", "setembro", "outubro", "novembro", "dezembro"];
-let reg = loc.ler("reg", {}), tela = "inicio", dig = "", parc = 1, estado = "", edit = null, aberto = "", chegou = null;
+let reg = loc.ler("reg", {}), tela = "inicio", dig = "", parc = 1, estado = "", edit = null, aberto = "", chegou = null, de = "";
 let pag = loc.ler("pag", { forma: "pix" });   // última forma de pagamento usada neste aparelho
 
 const esc = s => String(s ?? "").replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
@@ -36,27 +36,47 @@ function noMes(g, m) {
 const FORMA = { debito: "débito", credito: "crédito" };
 function pagAtual() { const c = reg[pag.cartao]; return pag.forma === "pix" || (c && !c.del) ? pag : { forma: "pix" }; }
 function nomePag(p) { return FORMA[p.forma] ? (reg[p.cartao] ? reg[p.cartao].nome + " " : "") + FORMA[p.forma] : p.forma === "pix" ? "Pix" : ""; }
+// Separar por pessoa: cada gasto é de uma pessoa (p-1 ou p-2) ou dos dois ("nos"). Sem marcação = de quem ligou a separação (p-1).
+const pessoas = () => ["p-1", "p-2"].map(i => reg[i]).filter(p => p && !p.del);
+const eu = () => { const e = loc.ler("eu", ""); return pessoas().some(p => p.id === e) ? e : ""; };
+const outra = () => pessoas().find(p => p.id !== eu());
+const dono = r => r.de === "nos" || r.de === "p-2" ? r.de : "p-1";
+const nomeDono = d => d === "nos" ? "Nosso" : d === eu() ? "Meu" : reg[d].nome;
+const selo = r => { const d = dono(r); return `<span class="dono ${d === "nos" ? "nos" : d === eu() ? "" : "outra"}">${esc(nomeDono(d))}</span>`; };
+const renda = p => soma(vivos("fixo").filter(f => f.lado === "entra" && dono(f) === p));
+// Parte de cada um no que é dos dois, conforme a renda. Sem renda nenhuma, metade.
+function cota(p) { const a = renda("p-1"), b = renda("p-2"); return a + b ? (p === "p-1" ? a : b) / (a + b) : 0.5; }
 function resumo() {
-  const m = hoje().slice(0, 7), fx = vivos("fixo");
-  const entra = soma(fx.filter(f => f.lado === "entra"));
-  return { entra, sobra: entra - soma(fx.filter(f => f.lado === "sai")) - vivos("gasto").reduce((s, g) => s + noMes(g, m), 0) };
+  const m = hoje().slice(0, 7), fx = vivos("fixo"), sai = fx.filter(f => f.lado === "sai"), gs = vivos("gasto"), e = eu();
+  const total = q => soma(sai.filter(q)) + gs.filter(q).reduce((s, g) => s + noMes(g, m), 0);
+  if (!e) { const entra = soma(fx.filter(f => f.lado === "entra")); return { entra, sobra: entra - total(() => true) }; }
+  const n = total(r => dono(r) === "nos"), p1 = Math.round(n * cota("p-1")), entra = renda(e);
+  return { entra, sobra: entra - total(r => dono(r) === e) - (e === "p-1" ? p1 : n - p1) };
 }
 
 // Lista pronta que chegou pelo Drive: aceita só campos conhecidos e válidos. Cada arquivo entra uma vez (registro "lote").
 function limpar(r) {
   const cent = v => Number.isInteger(v) && v > 0 && v < 1e9, txt = (s, n) => String(s || "").trim().slice(0, n);
   if (!r || !/^[\w-]{3,60}$/.test(r.id)) return null;
-  const o = { id: r.id, tipo: r.tipo };
+  const o = { id: r.id, tipo: r.tipo, ...(["nos", "p-1", "p-2"].includes(r.de) ? { de: r.de } : {}) };
   if (r.tipo === "cartao") return txt(r.nome, 30) ? { ...o, nome: txt(r.nome, 30) } : null;
   if (!cent(r.valor)) return null;
-  if (r.tipo === "fixo") return ["entra", "sai"].includes(r.lado) && txt(r.nome, 30) ? { ...o, lado: r.lado, nome: txt(r.nome, 30), valor: r.valor } : null;
+  if (r.tipo === "fixo") return ["entra", "sai"].includes(r.lado) && txt(r.nome, 30) ? { ...o, lado: r.lado, nome: txt(r.nome, 30), valor: r.valor, ...(r.cartao && r.lado === "sai" ? { cartao: String(r.cartao) } : {}) } : null;
   if (r.tipo !== "gasto" || !/^20\d\d-(0[1-9]|1[0-2])-(0[1-9]|[12]\d|3[01])$/.test(r.data) || !CATS.includes(r.cat) || !["pix", "debito", "credito"].includes(r.forma)) return null;
   if (r.parc !== undefined && !(Number.isInteger(r.parc) && r.parc > 1 && r.parc < 100)) return null;
   return { ...o, valor: r.valor, data: r.data, cat: r.cat, forma: r.forma, ...(r.cartao ? { cartao: String(r.cartao) } : {}), ...(r.parc ? { parc: r.parc } : {}), ...(txt(r.desc, 40) ? { desc: txt(r.desc, 40) } : {}) };
 }
+// Conta fixa que já existe e que a lista diz em qual cartão cai: só recebe o cartão, o resto fica como está.
+function ligar(lista, troca) {
+  return lista.filter(r => r.tipo === "fixo" && r.cartao).map(r => {
+    const x = reg[r.id] || vivos("fixo").find(f => f.lado === r.lado && semAcento(f.nome) === semAcento(r.nome)), c = reg[troca[r.cartao] || r.cartao];
+    return x && !x.del && !x.cartao && c && !c.del ? { ...x, cartao: c.id } : null;
+  }).filter(Boolean);
+}
+const semAcento = s => s.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().trim();
 // Tira da lista o que já existe aqui com o mesmo nome (conta fixa ou cartão), para não contar em dobro.
-function novos(lista) {
-  const n = s => s.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().trim(), troca = {};
+function novos(lista, troca = {}) {
+  const n = semAcento;
   const l = lista.filter(r => {
     if (reg[r.id]) return false;
     const igual = r.tipo !== "gasto" && vivos(r.tipo).find(x => x.lado === r.lado && n(x.nome) === n(r.nome));
@@ -67,7 +87,8 @@ function novos(lista) {
 }
 function comLista() {
   const upd = Date.now(), o = { ...reg };
-  for (const r of novos(chegou.lista)) o[r.id] = { ...r, upd };
+  const troca = {}, l = novos(chegou.lista, troca);
+  for (const r of [...l, ...ligar(chegou.lista, troca)]) o[r.id] = { ...r, upd: Math.max(upd, ((o[r.id] && o[r.id].upd) || 0) + 1) };
   o["lote-" + chegou.id] = { id: "lote-" + chegou.id, tipo: "lote", upd };
   return o;
 }
@@ -79,7 +100,9 @@ function porDia(sobra) {
 }
 function render() {
   const a = $("app");
-  if (tela === "gastei") {
+  if (pessoas().length === 2 && !eu()) {
+    a.innerHTML = `<div class="meio"><h2 style="text-align:center;font-size:24px">Este celular é de quem?</h2>${pessoas().map(p => `<button class="cheio" data-sou="${p.id}" style="margin-top:14px">${esc(p.nome)}</button>`).join("")}</div>`;
+  } else if (tela === "gastei") {
     const v = centavos(dig || "0"), pg = pagAtual();
     a.innerHTML = `<button class="link topo" data-ir="inicio">‹ Voltar</button><div class="m">Quanto?</div>
       <div class="num" aria-live="polite">R$ ${esc(dig ? dig.replace(/^\d+/, x => Number(x).toLocaleString("pt-BR")) : "0")}</div>
@@ -87,11 +110,12 @@ function render() {
       ${pg.forma !== "credito" ? "" : `<div class="parc">${parc > 1
         ? `<button data-parc="-1" aria-label="Menos parcelas">−</button><span aria-live="polite">${parc}× de ${R(parcela(v, parc, 1))}</span><button data-parc="1" aria-label="Mais parcelas" ${parc > 23 ? "disabled" : ""}>+</button>`
         : `<button class="link" data-parc="1">Parcelado?</button>`}</div>`}
+      ${eu() ? `<div class="tres">${[eu(), "nos", outra().id].map(d => `<button class="op" data-de="${d}" aria-pressed="${(de || eu()) === d}">${esc(nomeDono(d))}</button>`).join("")}</div>` : ""}
       <div class="m dica">${v ? "Toque em uma e já salva" : "Digite o valor"}</div>
       <div class="cats">${CATS.map(c => `<button data-cat="${c}" ${v ? "" : "disabled"}>${c}</button>`).join("")}</div>
       <div class="tec">${["1", "2", "3", "4", "5", "6", "7", "8", "9", ",", "0", "⌫"].map(k => `<button data-tecla="${k}" ${k === "⌫" ? 'aria-label="Apagar"' : ""}>${k}</button>`).join("")}</div>`;
   } else if (tela === "lista" && chegou) {
-    const m = hoje().slice(0, 7), l = novos(chegou.lista), antes = resumo().sobra, aqui = reg;
+    const m = hoje().slice(0, 7), troca = {}, l = novos(chegou.lista, troca), lig = ligar(chegou.lista, troca), antes = resumo().sobra, aqui = reg;
     reg = comLista(); const depois = resumo().sobra; reg = aqui;
     const S = v => (v < 0 ? "Vai faltar " : "Vai sobrar ") + R(Math.abs(v));
     const bloco = (t, x, val) => !x.length ? "" : `<h2>${t}</h2>` + x.map(r => `<div class="lin"><span>${esc(r.nome || r.desc || r.cat)}${r.parc ? ` <i>${r.parc}×</i>` : r.data ? ` <i>${r.data.slice(8)}/${r.data.slice(5, 7)}</i>` : ""}</span><b>${R(val(r))}</b></div>`).join("");
@@ -99,23 +123,35 @@ function render() {
     a.innerHTML = `<button class="link topo" data-ir="inicio">‹ Voltar</button><h2>Lista para colocar no Gastei</h2>
       <div class="m" style="text-align:left">Hoje: ${S(antes)}<br>Com a lista: <strong>${S(depois)}</strong></div>
       <button class="cheio" data-colocar style="margin:16px 0 4px">Colocar no Gastei</button>` +
-      bloco("Entra todo mês", l.filter(r => r.lado === "entra"), v) + bloco("Sai todo mês", l.filter(r => r.lado === "sai"), v) +
+      bloco("Vão aparecer também no cartão", lig, v) + bloco("Entra todo mês", l.filter(r => r.lado === "entra"), v) + bloco("Sai todo mês", l.filter(r => r.lado === "sai"), v) +
       bloco("Parcelas (valor por mês)", g.filter(r => r.parc), r => parcela(r.valor, r.parc, 1)) +
       bloco("Gastos deste mês", g.filter(r => !r.parc && r.data.slice(0, 7) === m), v) + bloco("Gastos de outros meses", g.filter(r => !r.parc && r.data.slice(0, 7) !== m), v);
   } else if (tela === "cartoes") {
     const m = hoje().slice(0, 7), [ay, am] = m.split("-").map(Number);
-    a.innerHTML = `<button class="link topo" data-ir="inicio">‹ Voltar</button><h2>Cartões em ${MESES[am - 1]}</h2>` + (vivos("cartao").map(c => {
+    a.innerHTML = `<button class="link topo" data-ir="inicio">‹ Voltar</button><h2>Crédito em ${MESES[am - 1]}</h2>` + (vivos("cartao").map(c => {
       const l = vivos("gasto").filter(g => g.cartao === c.id && noMes(g, m)).sort((x, y) => y.data.localeCompare(x.data) || y.upd - x.upd);
-      const total = l.reduce((s, g) => s + noMes(g, m), 0), ab = aberto === c.id;
-      return `<button class="lin" data-abrir="${esc(c.id)}" aria-expanded="${ab}"><span>${esc(c.nome)} <i>${ab ? "▴" : "▾"}</i></span><b>${R(total)}</b></button>` + (!ab ? "" : `<div class="itens">${l.map(g => {
+      const fx = vivos("fixo").filter(f => f.lado === "sai" && f.cartao === c.id), deb = l.filter(g => g.forma === "debito").reduce((s, g) => s + noMes(g, m), 0);
+      const total = l.reduce((s, g) => s + noMes(g, m), 0) - deb + soma(fx), ab = aberto === c.id;
+      return `<button class="lin" data-abrir="${esc(c.id)}" aria-expanded="${ab}"><span>${esc(c.nome)} <i>${ab ? "▴" : "▾"}</i></span><b>${R(total)}</b></button>` + (!ab ? "" : `<div class="itens">${fx.map(f => `<div><span>${esc(f.nome)} · todo mês</span><span>${R(f.valor)}</span></div>`).join("")}${l.map(g => {
         const [y, mm, d] = g.data.split("-").map(Number), k = (ay - y) * 12 + am - mm + 1;
         return `<div><span>${p2(d)}/${p2(mm)} ${esc(g.desc || g.cat)}${g.parc > 1 ? ` ${k}/${g.parc}` : ""}${g.forma === "debito" ? " · débito" : ""}</span><span>${R(noMes(g, m))}</span></div>`;
-      }).join("") || "Nada neste mês"}</div>`);
+      }).join("")}${deb ? `<div><b>Débito, fora do total</b><b>${R(deb)}</b></div>` : ""}${l.length || fx.length ? "" : "Nada neste mês"}</div>`);
     }).join("") || `<div class="m" style="text-align:left;margin-top:12px">Nenhum cartão ainda. Para adicionar, toque em + Gastei e depois em Trocar.</div>`);
+  } else if (tela === "separar" && eu()) {
+    const m = hoje().slice(0, 7), fx = vivos("fixo"), fim = g => { const [y, mm] = g.data.split("-").map(Number), k = y * 12 + mm - 2 + (g.parc || 1); return Math.floor(k / 12) + "-" + p2(k % 12 + 1); };
+    const gs = vivos("gasto").filter(g => fim(g) >= m).sort((x, y) => y.data.localeCompare(x.data) || x.id.localeCompare(y.id));
+    const bloco = (t, l, nome, val) => !l.length ? "" : `<h2>${t}</h2>` + l.map(r => `<button class="lin" data-troca="${esc(r.id)}"><span>${esc(nome(r))} <i>${R(val(r))}</i></span>${selo(r)}</button>`).join("");
+    const pc = Math.round(cota(eu()) * 100), falta = pessoas().filter(p => !renda(p.id));
+    a.innerHTML = `<button class="link topo" data-ir="mes">‹ Voltar</button><h2>De quem é cada um</h2>
+      <div class="m" style="text-align:left">Toque para trocar.<br>${falta.length ? `Falta cadastrar quanto entra para ${esc(falta.map(p => p.nome).join(" e "))}. Sem isso, a divisão do Nosso não está certa.` : `Nosso, conforme a renda: você paga ${pc}% e ${esc(outra().nome)} ${100 - pc}%.`}</div>` +
+      bloco("Entra todo mês", fx.filter(f => f.lado === "entra"), f => f.nome, f => f.valor) + bloco("Sai todo mês", fx.filter(f => f.lado === "sai"), f => f.nome, f => f.valor) +
+      bloco("Gastos", gs, g => g.data.slice(8) + "/" + g.data.slice(5, 7) + " " + (g.desc || g.cat) + (g.parc ? " " + g.parc + "×" : ""), g => parcela(g.valor, g.parc || 1, 0)) +
+      `<button class="link esq" data-nomes>Mudar nomes</button><button class="link esq" data-sou="${outra().id}">Este celular é de ${esc(outra().nome)}</button>`;
   } else if (tela === "mes") {
-    const lado = (l, t) => `<h2>${t}</h2>` + vivos("fixo").filter(f => f.lado === l).map(f => `<button class="lin" data-fixo="${esc(f.id)}"><span>${esc(f.nome)}</span><b>${R(f.valor)}</b></button>`).join("") +
+    const lado = (l, t) => `<h2>${t}</h2>` + vivos("fixo").filter(f => f.lado === l).map(f => `<button class="lin" data-fixo="${esc(f.id)}"><span>${esc(f.nome)}${eu() ? " " + selo(f) : ""}</span><b>${R(f.valor)}</b></button>`).join("") +
       `<button class="link esq" data-novo="${l}">+ Adicionar</button>`;
     a.innerHTML = `<button class="link topo" data-ir="inicio">‹ Voltar</button>` + lado("entra", "Entra todo mês") + lado("sai", "Sai todo mês") +
+      (eu() ? `<button class="link esq" data-ir="separar" style="margin-top:22px">De quem é cada gasto</button>` : `<button class="link esq" data-nomes style="margin-top:22px">Separar por pessoa</button>`) +
       (arq ? (meu ? `<button class="link esq" data-junto style="margin-top:22px">Usar junto com outra pessoa</button>` : `<div class="m" style="margin-top:28px;text-align:left">Controle usado por vocês dois</div>`) : "") +
       (loc.ler("recusados", []).length ? `<button class="link esq" data-aceitar>Ver convite recusado</button>` : "");
   } else {
@@ -152,7 +188,9 @@ $("pg").addEventListener("click", e => {
 });
 function abrirFixo(f) {
   edit = f;
-  const cartao = f.tipo === "cartao"; $("lValor").hidden = cartao;
+  const cartao = f.tipo === "cartao"; $("lValor").hidden = cartao; $("lCart").hidden = f.lado !== "sai" || !vivos("cartao").length;
+  $("fcart").innerHTML = `<option value="">Conta ou Pix</option>` + vivos("cartao").map(c => `<option value="${esc(c.id)}">${esc(c.nome)} crédito</option>`).join("");
+  $("fcart").value = f.cartao && reg[f.cartao] && !reg[f.cartao].del ? f.cartao : "";
   $("dlgT").textContent = cartao ? "Cartão" : f.lado === "entra" ? "Entra todo mês" : "Sai todo mês";
   $("nome").value = f.nome || ""; $("nome").placeholder = cartao ? "Ex.: Nubank da Ana" : f.lado === "entra" ? "Ex.: Salário" : "Ex.: Aluguel";
   $("valor").value = f.valor ? (f.valor / 100).toFixed(2).replace(".", ",") : "";
@@ -163,7 +201,15 @@ $("app").addEventListener("click", e => {
   const b = e.target.closest("button"); if (!b) return;
   const d = b.dataset;
   if (d.abrir) { aberto = aberto === d.abrir ? "" : d.abrir; render(); }
-  else if (d.ir) { tela = d.ir; aberto = ""; dig = ""; parc = 1; render(); }
+  else if (d.sou) { loc.gravar("eu", d.sou); tela = "inicio"; de = ""; render(); }
+  else if (d.de) { de = d.de; render(); }
+  else if (d.troca) {
+    const r = reg[d.troca], c = r.lado === "entra" ? [eu(), outra().id] : [eu(), "nos", outra().id];
+    gravar({ ...r, de: c[(c.indexOf(dono(r)) + 1) % c.length] }); render();
+    const f = [...document.querySelectorAll("[data-troca]")].find(x => x.dataset.troca === d.troca); if (f) f.focus({ preventScroll: true });
+  }
+  else if ("nomes" in d) { const p = pessoas(); $("n1").value = p[0] ? p[0].nome : ""; $("n2").value = p[1] ? p[1].nome : ""; $("peD").hidden = !!p.length; $("n1").parentNode.firstChild.data = p.length ? "Primeira pessoa" : "Seu nome"; $("n2").parentNode.firstChild.data = p.length ? "Segunda pessoa" : "Nome da outra pessoa"; $("pe").showModal(); }
+  else if (d.ir) { tela = d.ir; de = ""; $("app").scrollTop = 0; aberto = ""; dig = ""; parc = 1; render(); }
   else if (d.tecla) tecla(d.tecla);
   else if ("colocar" in d) {
     reg = comLista(); chegou = null; tela = "inicio";
@@ -175,8 +221,8 @@ $("app").addEventListener("click", e => {
   else if (d.cat) {
     const id = "g-" + crypto.randomUUID();
     loc.gravar("ultimo", id);
-    gravar({ id, tipo: "gasto", valor: centavos(dig), data: hoje(), cat: d.cat, ...pagAtual(), ...(parc > 1 ? { parc } : {}) });
-    dig = ""; parc = 1; tela = "inicio"; render();
+    gravar({ id, tipo: "gasto", valor: centavos(dig), data: hoje(), cat: d.cat, ...pagAtual(), ...(parc > 1 ? { parc } : {}), ...(eu() ? { de: de || eu() } : {}) });
+    dig = ""; de = ""; parc = 1; tela = "inicio"; render();
   }
   else if (d.novo) abrirFixo({ lado: d.novo });
   else if (d.fixo) abrirFixo(reg[d.fixo]);
@@ -190,7 +236,7 @@ $("form").addEventListener("submit", e => {
   const cartao = edit.tipo === "cartao", nome = $("nome").value.trim(), valor = centavos($("valor").value);
   if (!nome || !(cartao || valor)) { $("erro").textContent = nome ? "Digite um valor, como 1200 ou 89,90." : "Digite um nome."; $("erro").hidden = false; return; }
   if (cartao) { gravar({ id: edit.id || "c-" + crypto.randomUUID(), tipo: "cartao", nome }); fecharEdit(); return; }
-  gravar({ id: edit.id || "f-" + crypto.randomUUID(), tipo: "fixo", lado: edit.lado, nome, valor });
+  gravar({ id: edit.id || "f-" + crypto.randomUUID(), tipo: "fixo", lado: edit.lado, nome, valor, ...($("fcart").value && edit.lado === "sai" ? { cartao: $("fcart").value } : {}), ...(edit.id ? (edit.de ? { de: edit.de } : {}) : eu() ? { de: eu() } : {}) });
   $("dlg").close(); render();
 });
 function fecharEdit() { $("dlg").close(); render(); if (edit.tipo === "cartao") abrirPag(); }
@@ -202,6 +248,15 @@ document.addEventListener("keydown", e => {
   if (/^[\d,⌫]$/.test(k)) { e.preventDefault(); tecla(k); }
 });
 
+$("peFechar").onclick = () => $("pe").close();
+$("peForm").addEventListener("submit", e => {
+  e.preventDefault();
+  const a = $("n1").value.trim(), b = $("n2").value.trim(), novo = !pessoas().length;
+  if (!a || !b) { (a ? $("n2") : $("n1")).focus(); return; }
+  gravar({ id: "p-1", tipo: "pessoa", nome: a }); gravar({ id: "p-2", tipo: "pessoa", nome: b });
+  if (novo) loc.gravar("eu", "p-1");
+  $("pe").close(); tela = "separar"; render();
+});
 $("jtFechar").onclick = () => $("jt").close();
 $("jtForm").addEventListener("submit", async e => {
   e.preventDefault();
