@@ -42,6 +42,12 @@ function resumo() {
   return { entra, sobra: entra - soma(fx.filter(f => f.lado === "sai")) - vivos("gasto").reduce((s, g) => s + noMes(g, m), 0) };
 }
 
+// Quanto dá por dia até o fim do mês, contando hoje, em reais inteiros (para baixo).
+function porDia(sobra) {
+  const d = new Date(), fim = new Date(d.getFullYear(), d.getMonth() + 1, 0).getDate(), dias = fim - d.getDate() + 1;
+  const v = "R$ " + Math.floor(sobra / dias / 100).toLocaleString("pt-BR");
+  return dias === 1 ? `Dá ${v} para hoje, último dia do mês` : `Dá ${v} por dia até o dia ${fim}`;
+}
 function render() {
   const a = $("app");
   if (tela === "gastei") {
@@ -75,7 +81,7 @@ function render() {
     const r = resumo(), u = reg[loc.ler("ultimo", "")], txt = R(Math.abs(r.sobra));
     const g = DEMO ? "Demonstração" : { ok: "Guardado no Google Drive", indo: "Guardando…", erro: "Não consegui guardar no Drive. Está salvo neste aparelho" }[estado];
     a.innerHTML = `<div class="meio">` + (r.entra
-      ? `<div class="m">${r.sobra < 0 ? "Vai faltar" : "Vai sobrar"} em ${MESES[new Date().getMonth()]}</div><div class="num ${r.sobra < 0 ? "falta" : ""} ${txt.length > 11 ? "longo" : ""}">${txt}</div>`
+      ? `<div class="m">${r.sobra < 0 ? "Vai faltar" : "Vai sobrar"} em ${MESES[new Date().getMonth()]}</div><div class="num ${r.sobra < 0 ? "falta" : ""} ${txt.length > 11 ? "longo" : ""}">${txt}</div>${r.sobra >= 0 ? `<div class="m">${porDia(r.sobra)}</div>` : ""}`
       : `<div class="m">Para começar, diga quanto entra por mês</div>`) + `</div>
       <div class="ult">${u && !u.del ? `<span>${esc(u.cat)} ${R(u.valor)}${u.parc > 1 ? ` em ${u.parc}×` : ""}${nomePag(u) ? " · " + esc(nomePag(u)) : ""}</span><button class="link" data-desfazer>Desfazer</button>` : ""}</div>
       ${r.entra ? `<button class="cheio" data-ir="gastei">+ Gastei</button><div class="duo"><button class="link" data-ir="mes">Todo mês</button><button class="link" data-ir="cartoes">Cartões</button></div>` : `<button class="cheio" data-ir="mes">Começar</button>`}
