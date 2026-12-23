@@ -1,6 +1,6 @@
 // Armazenamento no aparelho e arquivo no Google Drive.
 // Escopo drive: necessário para enxergar o arquivo que a outra pessoa compartilhou.
-// O app só grava em arquivos chamados GASTEI.json e só lê esses e os GASTEI-LISTA.json.
+// O app só grava em arquivos chamados GASTEI.json e só lê esses e os GASTEI-LISTA-2.json.
 (() => {
 "use strict";
 const CFG = window.G_CONFIG;

@@ -15,7 +15,8 @@ const vivos = tipo => Object.values(reg).filter(r => r.tipo === tipo && !r.del);
 // Conta de todo mês pode ter valor fixo, valor que muda todo mês (varia; mes = mês em que foi preenchido) ou valer só em um mês (só mes, ex.: 13º).
 // Varia e ainda não preenchida neste mês: renda conta zero; gasto conta o último valor. Assim o app nunca mostra dinheiro que não veio.
 const velho = f => !!f.varia && f.mes !== hoje().slice(0, 7);
-const valendo = () => { const m = hoje().slice(0, 7); return vivos("fixo").filter(f => !f.mes || f.mes === m || f.varia && f.lado === "sai"); };
+const valendo = (m = hoje().slice(0, 7)) => vivos("fixo").filter(f => !f.mes || f.mes === m || f.varia && f.lado === "sai");
+const mesMais = (m, n) => { const [a, b] = m.split("-").map(Number), k = a * 12 + b - 1 + n; return Math.floor(k / 12) + "-" + p2(k % 12 + 1); };
 const naTela = () => { const m = hoje().slice(0, 7); return vivos("fixo").filter(f => !f.mes || f.mes === m || f.varia); };
 const obs = f => velho(f) ? (f.lado === "sai" ? "valor de " + nomeMes(f.mes) : "falta preencher") : f.varia ? "muda todo mês" : f.mes ? "só em " + nomeMes(f.mes) : "";
 const nomeMes = m => MESES[Number(m.slice(5, 7)) - 1];
@@ -54,13 +55,18 @@ const renda = p => soma(valendo().filter(f => f.lado === "entra" && dono(f) === 
 // Parte de cada um no que é dos dois, conforme a renda. Sem renda nenhuma, metade.
 function cota(p) { const a = renda("p-1"), b = renda("p-2"); return a + b ? (p === "p-1" ? a : b) / (a + b) : 0.5; }
 function resumo() {
-  const m = hoje().slice(0, 7), fx = valendo(), sai = fx.filter(f => f.lado === "sai"), gs = vivos("gasto");
-  const total = q => soma(sai.filter(q)) + gs.filter(q).reduce((s, g) => s + noMes(g, m), 0);
-  const entra = soma(fx.filter(f => f.lado === "entra")), geral = { entra, sobra: entra - total(() => true) };
+  // Dinheiro de verdade: Pix, débito e boleto saem no mês; o crédito sai no mês seguinte, quando a fatura é paga.
+  const m = hoje().slice(0, 7), fx = valendo(), gs = vivos("gasto"), cred = g => g.forma === "credito";
+  const cartao = (q, x) => soma(valendo(x).filter(f => f.lado === "sai" && f.cartao && q(f))) + gs.filter(g => cred(g) && q(g)).reduce((s, g) => s + noMes(g, x), 0);
+  const total = q => soma(fx.filter(f => f.lado === "sai" && !f.cartao && q(f))) + gs.filter(g => !cred(g) && q(g)).reduce((s, g) => s + noMes(g, m), 0) + cartao(q, mesMais(m, -1));
+  const entra = soma(fx.filter(f => f.lado === "entra")), geral = { entra, sobra: entra - total(() => true), fatura: cartao(() => true, m) };
   if (!eu()) return geral;
   // com a separação ligada: o total dos dois e a sobra de cada um (as duas somam o total)
-  const n = total(r => dono(r) === "nos"), p1 = Math.round(n * cota("p-1"));
-  return { ...geral, cada: pessoas().map(p => ({ nome: p.nome, sobra: renda(p.id) - total(r => dono(r) === p.id) - (p.id === "p-1" ? p1 : n - p1) })) };
+  const n = total(r => dono(r) === "nos") - renda("nos"), p1 = Math.round(n * cota("p-1"));
+  const cada = pessoas().map(p => ({ nome: p.nome, sobra: renda(p.id) - total(r => dono(r) === p.id) - (p.id === "p-1" ? p1 : n - p1) }));
+  // se falta para um, o que o outro pode gastar é só o dinheiro que existe de verdade
+  cada.forEach((p, i) => { const o = cada[1 - i]; p.cobre = o.nome; p.livre = o.sobra < 0 ? Math.max(0, Math.min(p.sobra, geral.sobra)) : p.sobra; });
+  return { ...geral, cada };
 }
 
 // Lista pronta que chegou pelo Drive: aceita só campos conhecidos e válidos. Cada arquivo entra uma vez (registro "lote").
@@ -70,7 +76,7 @@ function limpar(r) {
   const o = { id: r.id, tipo: r.tipo, ...(["nos", "p-1", "p-2"].includes(r.de) ? { de: r.de } : {}) };
   if (r.tipo === "cartao") return txt(r.nome, 30) ? { ...o, nome: txt(r.nome, 30) } : null;
   if (!cent(r.valor)) return null;
-  if (r.tipo === "fixo") return ["entra", "sai"].includes(r.lado) && txt(r.nome, 30) ? { ...o, lado: r.lado, nome: txt(r.nome, 30), valor: r.valor, ...(r.cartao && r.lado === "sai" ? { cartao: String(r.cartao) } : {}) } : null;
+  if (r.tipo === "fixo") return ["entra", "sai"].includes(r.lado) && txt(r.nome, 30) ? { ...o, lado: r.lado, nome: txt(r.nome, 30), valor: r.valor, ...(/^20\d\d-(0[1-9]|1[0-2])$/.test(r.mes) ? { mes: r.mes, ...(r.varia === true ? { varia: true } : {}) } : {}), ...(r.cartao && r.lado === "sai" ? { cartao: String(r.cartao) } : {}) } : null;
   if (r.tipo !== "gasto" || !/^20\d\d-(0[1-9]|1[0-2])-(0[1-9]|[12]\d|3[01])$/.test(r.data) || !CATS.includes(r.cat) || !["pix", "debito", "credito"].includes(r.forma)) return null;
   if (r.parc !== undefined && !(Number.isInteger(r.parc) && r.parc > 1 && r.parc < 100)) return null;
   return { ...o, valor: r.valor, data: r.data, cat: r.cat, forma: r.forma, ...(r.cartao ? { cartao: String(r.cartao) } : {}), ...(r.parc ? { parc: r.parc } : {}), ...(txt(r.desc, 40) ? { desc: txt(r.desc, 40) } : {}) };
@@ -128,17 +134,17 @@ function render() {
     const m = hoje().slice(0, 7), troca = {}, l = novos(chegou.lista, troca), lig = ligar(chegou.lista, troca), antes = resumo().sobra, aqui = reg;
     reg = comLista(); const depois = resumo().sobra; reg = aqui;
     const S = v => (v < 0 ? "Vai faltar " : "Vai sobrar ") + R(Math.abs(v));
-    const bloco = (t, x, val) => !x.length ? "" : `<h2>${t}</h2>` + x.map(r => `<div class="lin"><span>${esc(r.nome || r.desc || r.cat)}${r.parc ? ` <i>${r.parc}×</i>` : r.data ? ` <i>${r.data.slice(8)}/${r.data.slice(5, 7)}</i>` : ""}</span><b>${R(val(r))}</b></div>`).join("");
+    const bloco = (t, x, val) => !x.length ? "" : `<h2>${t}</h2>` + x.map(r => `<div class="lin"><span>${esc(r.nome || r.desc || r.cat)}${r.parc ? ` <i>${r.parc}×</i>` : r.data ? ` <i>${r.data.slice(8)}/${r.data.slice(5, 7)}</i>` : obs(r) ? ` <i>${obs(r)}</i>` : ""}</span><b>${R(val(r))}</b></div>`).join("");
     const g = l.filter(r => r.tipo === "gasto").sort((x, y) => y.data.localeCompare(x.data)), v = r => r.valor;
     a.innerHTML = `<button class="link topo" data-ir="inicio">‹ Voltar</button><h2>Lista para colocar no Gastei</h2>
       <div class="m" style="text-align:left">Hoje: ${S(antes)}<br>Com a lista: <strong>${S(depois)}</strong></div>
       <button class="cheio" data-colocar style="margin:16px 0 4px">Colocar no Gastei</button>` +
-      bloco("Vão aparecer também no cartão", lig, v) + bloco("Entra todo mês", l.filter(r => r.lado === "entra"), v) + bloco("Sai todo mês", l.filter(r => r.lado === "sai"), v) +
+      bloco("Vão aparecer também no cartão", lig, v) + bloco("Entra", l.filter(r => r.lado === "entra"), v) + bloco("Sai todo mês", l.filter(r => r.lado === "sai"), v) +
       bloco("Parcelas (valor por mês)", g.filter(r => r.parc), r => parcela(r.valor, r.parc, 1)) +
       bloco("Gastos deste mês", g.filter(r => !r.parc && r.data.slice(0, 7) === m), v) + bloco("Gastos de outros meses", g.filter(r => !r.parc && r.data.slice(0, 7) !== m), v);
   } else if (tela === "cartoes") {
     const m = hoje().slice(0, 7), [ay, am] = m.split("-").map(Number);
-    a.innerHTML = `<button class="link topo" data-ir="inicio">‹ Voltar</button><h2>Crédito em ${MESES[am - 1]}</h2>` + (vivos("cartao").map(c => {
+    a.innerHTML = `<button class="link topo" data-ir="inicio">‹ Voltar</button><h2>Crédito em ${MESES[am - 1]}</h2><div class="m" style="text-align:left">Sai da conta em ${nomeMes(mesMais(m, 1))}</div>` + (vivos("cartao").map(c => {
       const l = vivos("gasto").filter(g => g.cartao === c.id && noMes(g, m)).sort((x, y) => y.data.localeCompare(x.data) || y.upd - x.upd);
       const fx = vivos("fixo").filter(f => f.lado === "sai" && f.cartao === c.id), deb = l.filter(g => g.forma === "debito").reduce((s, g) => s + noMes(g, m), 0);
       const total = l.reduce((s, g) => s + noMes(g, m), 0) - deb + soma(fx), ab = aberto === c.id;
@@ -168,7 +174,7 @@ function render() {
     const r = resumo(), u = reg[loc.ler("ultimo", "")], txt = R(Math.abs(r.sobra));
     const g = DEMO ? "Demonstração" : { ok: "Guardado no Google Drive", indo: "Guardando…", erro: "Não consegui guardar no Drive. Está salvo neste aparelho" }[estado];
     a.innerHTML = `<div class="meio">` + (r.entra
-      ? `<div class="m">${r.sobra < 0 ? "Vai faltar" : "Vai sobrar"} em ${MESES[new Date().getMonth()]}</div><div class="num ${r.sobra < 0 ? "falta" : ""} ${txt.length > 11 ? "longo" : ""}">${txt}</div>${r.cada ? `<div class="cada">${r.cada.map(p => `<div><span>${esc(p.nome)}</span><span>${p.sobra < 0 ? `falta <b class="falta">${R(-p.sobra)}</b>` : `pode gastar <b>${R(p.sobra)}</b><small>${porDia(p.sobra, true)}</small>`}</span></div>`).join("")}</div>` : r.sobra >= 0 ? `<div class="m">${porDia(r.sobra)}</div>` : ""}`
+      ? `<div class="m">${r.sobra < 0 ? "Vai faltar" : "Vai sobrar"} em ${MESES[new Date().getMonth()]}</div><div class="num ${r.sobra < 0 ? "falta" : ""} ${txt.length > 11 ? "longo" : ""}">${txt}</div>${r.cada ? `<div class="cada">${r.cada.map(p => `<div><span>${esc(p.nome)}</span><span>${p.sobra < 0 ? `falta <b class="falta">${R(-p.sobra)}</b>` : `pode gastar <b>${R(p.livre)}</b><small>${p.livre < p.sobra ? "já cobrindo a falta de " + esc(p.cobre) + "<br>" : ""}${porDia(p.livre, true)}</small>`}</span></div>`).join("")}</div>` : r.sobra >= 0 ? `<div class="m">${porDia(r.sobra)}</div>` : ""}${r.fatura ? `<div class="m" style="margin-top:14px">Cartão para pagar em ${nomeMes(mesMais(hoje().slice(0, 7), 1))}: <strong>${R(r.fatura)}</strong></div>` : ""}`
       : `<div class="m">Para começar, diga quanto entra por mês</div>`) + `</div>
       ${naTela().some(velho) ? `<button class="pag" data-ir="mes"><span>Falta preencher valor de ${MESES[new Date().getMonth()]}</span><b>Ver</b></button>` : ""}
       ${chegou ? `<button class="pag" data-ir="lista"><span>Chegou uma lista de lançamentos</span><b>Ver</b></button>` : ""}
@@ -206,7 +212,7 @@ function abrirFixo(f) {
   $("nome").value = f.nome || ""; $("nome").placeholder = cartao ? "Ex.: Nubank da Ana" : f.lado === "entra" ? "Ex.: Salário" : "Ex.: Aluguel";
   $("valor").value = f.valor ? (f.valor / 100).toFixed(2).replace(".", ",") : "";
   const mm = !f.varia && f.mes || hoje().slice(0, 7);
-  $("lMes").hidden = cartao; $("fmes").innerHTML = `<option value="">É igual todo mês</option><option value="varia">Muda todo mês</option>` + (f.lado === "entra" ? `<option value="so">É só em ${nomeMes(mm)}</option>` : ""); $("fmes").value = f.varia ? "varia" : f.mes ? "so" : "";
+  $("lMes").hidden = cartao; $("fmes").innerHTML = `<option value="">É igual todo mês</option><option value="varia">Muda todo mês</option>` + `<option value="so">É só em ${nomeMes(mm)}</option>`; $("fmes").value = f.varia ? "varia" : f.mes ? "so" : "";
   if (velho(f)) $("valor").value = "";
   $("lValor").firstChild.data = f.varia ? "Valor de " + nomeMes(hoje()) : "Valor";
   $("erro").hidden = true; $("tirar").hidden = !f.id;
@@ -219,7 +225,7 @@ $("app").addEventListener("click", e => {
   else if (d.sou) { loc.gravar("eu", d.sou); tela = "inicio"; de = ""; render(); }
   else if (d.de) { de = d.de; render(); }
   else if (d.troca) {
-    const r = reg[d.troca], c = r.lado === "entra" ? [eu(), outra().id] : [eu(), "nos", outra().id];
+    const r = reg[d.troca], c = [eu(), "nos", outra().id];
     gravar({ ...r, de: c[(c.indexOf(dono(r)) + 1) % c.length] }); render();
     const f = [...document.querySelectorAll("[data-troca]")].find(x => x.dataset.troca === d.troca); if (f) f.focus({ preventScroll: true });
   }
