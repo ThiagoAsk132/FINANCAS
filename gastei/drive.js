@@ -1,5 +1,6 @@
 // Armazenamento no aparelho e arquivo no Google Drive.
-// Escopo drive.file: o app só enxerga o arquivo que ele mesmo criou.
+// Escopo drive: necessário para enxergar o arquivo que a outra pessoa compartilhou.
+// O app só procura, lê e grava arquivos chamados GASTEI.json.
 (() => {
 "use strict";
 const CFG = window.G_CONFIG;
@@ -23,9 +24,11 @@ function entrar(quieto) {
   loc.gravar("tentou", Date.now());
   const p = new URLSearchParams({
     client_id: CFG.CLIENT_ID, redirect_uri: location.origin + location.pathname.replace(/index\.html$/, ""),
-    response_type: "token", scope: "https://www.googleapis.com/auth/drive.file", state: st
+    response_type: "token", scope: "https://www.googleapis.com/auth/drive", state: st
   });
-  if (quieto) p.set("prompt", "none");
+  const email = loc.ler("email", "");
+  if (email) p.set("login_hint", email);
+  if (quieto) p.set("prompt", "none"); else if (!email) p.set("prompt", "select_account");
   location.href = "https://accounts.google.com/o/oauth2/v2/auth?" + p;
 }
 function podeRenovar() { return !DEMO && navigator.onLine && loc.ler("ligado", false) && !token() && Date.now() - loc.ler("tentou", 0) > 600000; }
@@ -44,15 +47,33 @@ async function api(url, o = {}) {
   if (!t) throw new SemLogin();
   const r = await fetch(url, { ...o, headers: { ...(o.headers || {}), Authorization: "Bearer " + t } });
   if (r.status === 401) { loc.apagar("token"); throw new SemLogin(); }
-  if (!r.ok) throw new Error("Drive respondeu " + r.status);
+  if (!r.ok) throw Object.assign(new Error("Drive respondeu " + r.status), { status: r.status });
   return r;
 }
 const JS = { "Content-Type": "application/json; charset=UTF-8" };
-// Sempre o arquivo mais antigo: se dois aparelhos criarem ao mesmo tempo, todos acabam no mesmo.
+// Escolhe o arquivo: o já usado neste aparelho; senão, o próprio mais antigo.
+// Arquivo de outra pessoa só entra se o usuário aceitar (convite).
 async function achar() {
   const q = encodeURIComponent("name = '" + CFG.ARQUIVO + "' and trashed = false");
-  const j = await (await api(API + "?q=" + q + "&orderBy=createdTime&pageSize=1&fields=files(id)")).json();
-  return j.files && j.files[0] ? j.files[0].id : null;
+  const j = await (await api(API + "?q=" + q + "&orderBy=createdTime&pageSize=50&fields=files(id,ownedByMe,owners(displayName,emailAddress))")).json();
+  const l = j.files || [], usado = loc.ler("arq", null), nao = loc.ler("recusados", []);
+  let f = usado && l.find(x => x.id === usado);
+  if (usado && !f) {   // a busca do Drive pode atrasar: confirma direto antes de desistir do arquivo
+    try { const m = await (await api(API + "/" + usado + "?fields=id,trashed,ownedByMe")).json(); if (!m.trashed) f = m; }
+    catch (e) { if (e.status !== 404) throw e; }
+  }
+  f = f || l.find(x => x.ownedByMe);
+  const c = !f || f.ownedByMe ? l.find(x => !x.ownedByMe && !nao.includes(x.id)) : null;
+  const o = c && (c.owners || [])[0] || {};
+  return { id: f ? f.id : null, meu: !f || !!f.ownedByMe, convite: c ? { id: c.id, dono: o.displayName || "", email: o.emailAddress || "" } : null };
+}
+async function compartilhar(id, email) {
+  await api(API + "/" + id + "/permissions?sendNotificationEmail=true&fields=id", { method: "POST", headers: JS, body: JSON.stringify({ role: "writer", type: "user", emailAddress: email }) });
+}
+async function quemSou() {
+  if (loc.ler("email", "")) return;
+  const j = await (await api("https://www.googleapis.com/drive/v3/about?fields=user(emailAddress)")).json();
+  if (j.user && j.user.emailAddress) loc.gravar("email", j.user.emailAddress);
 }
 async function criar() {
   return (await (await api(API + "?fields=id", { method: "POST", headers: JS, body: JSON.stringify({ name: CFG.ARQUIVO, mimeType: "application/json" }) })).json()).id;
@@ -64,5 +85,5 @@ async function baixar(id) {
 async function subir(id, registros) {
   await api(UP + "/" + id + "?uploadType=media", { method: "PATCH", headers: JS, body: JSON.stringify({ formato: "gastei-1", registros }) });
 }
-window.G = { DEMO, loc, SemLogin, token, entrar, podeRenovar, lerRetorno, achar, criar, baixar, subir };
+window.G = { DEMO, loc, SemLogin, token, entrar, podeRenovar, lerRetorno, achar, criar, baixar, subir, compartilhar, quemSou };
 })();

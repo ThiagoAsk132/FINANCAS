@@ -58,7 +58,9 @@ function render() {
   } else if (tela === "mes") {
     const lado = (l, t) => `<h2>${t}</h2>` + vivos("fixo").filter(f => f.lado === l).map(f => `<button class="lin" data-fixo="${esc(f.id)}"><span>${esc(f.nome)}</span><b>${R(f.valor)}</b></button>`).join("") +
       `<button class="link esq" data-novo="${l}">+ Adicionar</button>`;
-    a.innerHTML = `<button class="link topo" data-ir="inicio">‹ Voltar</button>` + lado("entra", "Entra todo mês") + lado("sai", "Sai todo mês");
+    a.innerHTML = `<button class="link topo" data-ir="inicio">‹ Voltar</button>` + lado("entra", "Entra todo mês") + lado("sai", "Sai todo mês") +
+      (arq ? (meu ? `<button class="link esq" data-junto style="margin-top:22px">Usar junto com outra pessoa</button>` : `<div class="m" style="margin-top:28px;text-align:left">Controle usado por vocês dois</div>`) : "") +
+      (loc.ler("recusados", []).length ? `<button class="link esq" data-aceitar>Ver convite recusado</button>` : "");
   } else {
     const r = resumo(), u = reg[loc.ler("ultimo", "")], txt = R(Math.abs(r.sobra));
     const g = DEMO ? "Demonstração" : { ok: "Guardado no Google Drive", indo: "Guardando…", erro: "Não consegui guardar no Drive. Está salvo neste aparelho" }[estado];
@@ -115,6 +117,8 @@ $("app").addEventListener("click", e => {
   else if (d.novo) abrirFixo({ lado: d.novo });
   else if (d.fixo) abrirFixo(reg[d.fixo]);
   else if ("desfazer" in d) { const u = reg[loc.ler("ultimo", "")]; if (u) gravar({ ...u, del: true }); loc.apagar("ultimo"); render(); }
+  else if ("aceitar" in d) { loc.apagar("recusados"); tela = "inicio"; render(); sincronizar(); }
+  else if ("junto" in d) { $("email").value = ""; $("erroJ").hidden = true; $("jt").showModal(); }
   else if ("entrar" in d) G.entrar();
 });
 $("form").addEventListener("submit", e => {
@@ -134,16 +138,35 @@ document.addEventListener("keydown", e => {
   if (/^[\d,⌫]$/.test(k)) { e.preventDefault(); tecla(k); }
 });
 
+$("jtFechar").onclick = () => $("jt").close();
+$("jtForm").addEventListener("submit", async e => {
+  e.preventDefault();
+  const email = $("email").value.trim(), er = t => { $("erroJ").textContent = t; $("erroJ").hidden = false; }, b = $("jtOk");
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return er("Confira o e-mail.");
+  b.disabled = true;
+  try { await G.compartilhar(arq, email); $("jt").close(); alert("Pronto. Agora " + email + " abre o Gastei no celular, entra no Google e aceita usar o mesmo controle."); }
+  catch (x) { er(x instanceof G.SemLogin ? "Entre no Google de novo e repita." : "Não consegui compartilhar. Confira o e-mail e a internet."); }
+  b.disabled = false;
+});
+
 // Junta registro a registro: vale o mais novo. Nunca troca tudo de uma vez.
 function mesclar(a, b) { const o = { ...a }; for (const [id, r] of Object.entries(b)) if (!o[id] || (r.upd || 0) > (o[id].upd || 0)) o[id] = r; return o; }
-let rodando = false, deNovo = false;
+let rodando = false, deNovo = false, arq = null, meu = false;
 async function sincronizar() {
   if (DEMO) return;
   if (!G.token()) { estado = ""; if (tela === "inicio") render(); return; }
   if (rodando) { deNovo = true; return; }
   rodando = true; estado = "indo"; if (tela === "inicio") render();
   try {
-    const id = await G.achar() || await G.criar();
+    await G.quemSou();
+    const a = await G.achar(), c = a.convite;
+    let id = a.id; meu = a.meu;
+    if (c && tela === "inicio" && !document.querySelector("dialog[open]")) {
+      if (confirm((c.dono || "Alguém") + " (" + c.email + ") compartilhou o Gastei com você.\n\nUsar o mesmo controle? O que já está neste aparelho vai junto.")) { id = c.id; meu = false; }
+      else loc.gravar("recusados", [...loc.ler("recusados", []), c.id]);
+    }
+    if (!id) { id = await G.criar(); meu = true; }
+    arq = id; loc.gravar("arq", id);
     const remoto = await G.baixar(id);
     reg = mesclar(reg, remoto); loc.gravar("reg", reg);
     if (Object.values(reg).some(r => !remoto[r.id] || remoto[r.id].upd !== r.upd)) await G.subir(id, reg);
@@ -159,5 +182,6 @@ render();
 acordar();
 document.addEventListener("visibilitychange", acordar);
 window.addEventListener("online", acordar);
+setInterval(() => { if (document.visibilityState === "visible" && tela === "inicio" && !document.querySelector("dialog[open]") && G.token()) sincronizar(); }, 60000);
 if ("serviceWorker" in navigator && !DEMO) navigator.serviceWorker.register("sw.js");
 })();

@@ -67,6 +67,14 @@ input{display:block;width:100%;font-size:20px;padding:12px;margin-top:5px;border
 <div class="dir"><button type="button" class="link" id="cancelar">Cancelar</button><button type="button" class="link tira" id="tirar">Remover</button></div>
 </form></dialog>
 <dialog id="pg" aria-labelledby="pgT"><h2 id="pgT" style="margin-top:0">Pagou com</h2><div id="pgLista"></div><div class="dir"><button type="button" class="link">Fechar</button></div></dialog>
+<dialog id="jt" aria-labelledby="jtT"><form id="jtForm" novalidate>
+<h2 id="jtT" style="margin-top:0">Usar junto</h2>
+<label>E-mail Google da outra pessoa<input id="email" type="email" autocomplete="off"></label>
+<p style="font-size:16px;color:#5b6b65">Ela vai ver e mudar tudo neste controle. O Google avisa por e-mail.</p>
+<p id="erroJ" role="alert" style="color:#b3261e" hidden></p>
+<button class="cheio" id="jtOk">Compartilhar</button>
+<div class="dir"><button type="button" class="link" id="jtFechar">Cancelar</button></div>
+</form></dialog>
 <script src="config.js"></script>
 <script src="drive.js"></script>
 <script src="app.js"></script>
