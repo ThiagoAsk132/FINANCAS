@@ -68,6 +68,32 @@ svg{width:23px;height:23px;fill:none;stroke:currentColor;stroke-width:1.9;stroke
 .li>div{flex:1;min-width:0;overflow-wrap:anywhere}
 .li small{display:block;color:var(--m);font-size:14px}
 .li b{font-weight:600;white-space:nowrap}
+button.li{width:100%;text-align:left;border-radius:6px}
+.li .t,.chk .t{flex:1;min-width:0;overflow-wrap:anywhere}
+.dia{padding-top:14px;padding-bottom:6px}
+.alerta{box-shadow:inset 0 0 0 1.5px var(--ne)}
+.mesn{display:flex;align-items:center;justify-content:space-between;text-align:center}
+.mesn h2::first-letter{text-transform:uppercase}
+.mesn button{width:48px;height:48px;display:grid;place-items:center;color:var(--ac)}
+.mesn .ir svg{transform:scaleX(-1)}
+.teto{padding:12px 0 4px}
+.teto>div{display:flex;justify-content:space-between;gap:12px;font-size:18px}
+.teto b{font-weight:600;white-space:nowrap}
+.teto i{display:block;height:9px;border-radius:9px;margin:8px 0 5px;background:linear-gradient(var(--k),var(--k)) 0/var(--p) 100% no-repeat var(--ca)}
+.teto small{color:var(--m);font-size:14px}
+.pares{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin:10px 0}
+.par{background:var(--fo);border-radius:16px;padding:12px;display:flex;flex-direction:column;gap:5px;min-width:0;overflow-wrap:anywhere}
+.par small{color:var(--m);font-size:14px;line-height:1.4}
+.par .op{margin-top:auto}
+.ext{padding:10px 0;border-top:1px solid var(--li)}
+.chk{display:flex;align-items:center;gap:12px;margin:0;min-height:44px}
+.chk input{width:24px;height:24px;flex:none;margin:0;padding:0;accent-color:var(--ac)}
+.chk small{display:block;color:var(--m);font-size:14px}
+.chk b{font-weight:600;white-space:nowrap}
+.ext select{width:auto;margin:4px 0 0 36px;padding:8px 10px;font-size:16px;min-height:44px}
+.cx>.m+.ext,.cx>h2+.ext{margin-top:8px}
+summary{cursor:pointer;font-size:18px;font-weight:600;min-height:32px}
+.cheio:disabled{opacity:.45}
 .bola{width:42px;height:42px;border-radius:50%;display:grid;place-items:center;background:var(--k);color:var(--te);flex:none}
 .cheio{display:block;width:100%;background:var(--ac);color:var(--ax);border-radius:18px;font-size:22px;font-weight:700;padding:18px}
 .link{color:var(--ac);font-size:18px;font-weight:600;padding:11px 13px;min-height:44px}
@@ -169,6 +195,29 @@ input::placeholder{color:#7d798a}
 <div class="dir"><button type="button" class="link" id="cancelar">Cancelar</button><button type="button" class="link tira" id="tirar">Remover</button></div>
 </form></dialog>
 <dialog id="pg" aria-labelledby="pgT"><h2 id="pgT">Pagou com</h2><div id="pgLista"></div><div class="dir"><button type="button" class="link">Fechar</button></div></dialog>
+<dialog id="gx" aria-labelledby="gxT"><form id="gxForm" novalidate>
+<h2 id="gxT">Corrigir lançamento</h2>
+<label id="gxLV">Valor<input id="gxV" inputmode="decimal" autocomplete="off"></label>
+<label>Nome<input id="gxN" maxlength="40" autocomplete="off" placeholder="Opcional"></label>
+<label>Data<input id="gxD" type="date"></label>
+<label>Categoria<select id="gxC"></select></label>
+<label>Pagou com<select id="gxF"></select></label>
+<label id="gxLP">Parcelas<input id="gxP" type="number" inputmode="numeric" min="1" max="99"></label>
+<p class="aviso" id="gxR" hidden></p>
+<label id="gxLQ">De quem<select id="gxQ"></select></label>
+<p id="gxE" class="erro" role="alert" hidden></p>
+<button class="cheio">Salvar</button>
+<div class="dir"><button type="button" class="link" id="gxX">Cancelar</button><button type="button" class="link tira" id="gxA">Apagar</button></div>
+</form></dialog>
+<dialog id="tt" aria-labelledby="ttT"><form id="ttForm" novalidate>
+<h2 id="ttT">Teto por mês</h2>
+<p class="aviso">Conta as compras à vista dos dois. Parcelas e contas de todo mês ficam fora. Deixe vazio para não ter teto.</p>
+<div id="ttL"></div>
+<p id="ttE" class="erro" role="alert" hidden></p>
+<button class="cheio">Salvar</button>
+<div class="dir"><button type="button" class="link" id="ttX">Cancelar</button></div>
+</form></dialog>
+<input id="arqx" type="file" multiple hidden aria-label="Arquivo do banco">
 <dialog id="jt" aria-labelledby="jtT"><form id="jtForm" novalidate>
 <h2 id="jtT">Usar junto</h2>
 <label>E-mail Google da outra pessoa<input id="email" type="email" autocomplete="off"></label>
@@ -187,6 +236,7 @@ input::placeholder{color:#7d798a}
 </form></dialog>
 <script src="config.js"></script>
 <script src="drive.js"></script>
+<script src="extrato.js"></script>
 <script src="app.js"></script>
 </body>
 </html>

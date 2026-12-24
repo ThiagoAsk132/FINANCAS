@@ -1,10 +1,11 @@
 (() => {
 "use strict";
-const { loc, DEMO } = G;
+const { loc, DEMO } = G, { semAcento, parecidos } = X;
 const $ = id => document.getElementById(id);
 const CATS = ["Mercado", "Comer fora", "Transporte", "Casa", "Outros"];
 const MESES = ["janeiro", "fevereiro", "março", "abril", "maio", "junho", "julho", "agosto", "setembro", "outubro", "novembro", "dezembro"];
 let reg = loc.ler("reg", {}), tela = "inicio", dig = "", parc = 1, estado = "", edit = null, aberto = "", chegou = null, de = "";
+let mesL = "", catL = "", ext = null, apagado = null, gx = null;   // Lançamentos: mês e categoria à mostra; extrato em conferência; último apagado; gasto em edição
 let sim = "";   // valor digitado na simulação de compra
 let pag = loc.ler("pag", { forma: "pix" });   // última forma de pagamento usada neste aparelho
 
@@ -118,7 +119,6 @@ function ligar(lista, troca) {
     return x && !x.del && !x.cartao && c && !c.del ? { ...x, cartao: c.id } : null;
   }).filter(Boolean);
 }
-const semAcento = s => s.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().trim();
 // Tira da lista o que já existe aqui com o mesmo nome (conta fixa ou cartão), para não contar em dobro.
 function novos(lista, troca = {}) {
   const n = semAcento;
@@ -144,21 +144,136 @@ function porDia(sobra, curto) {
   if (curto) return dias === 1 ? v + " para hoje" : v + " por dia";
   return dias === 1 ? `Dá ${v} para hoje, último dia do mês` : `Dá ${v} por dia até o dia ${fim}`;
 }
+// ---------- lançamentos repetidos ----------
+const doBanco = r => /^g-(lt\d|x)/.test(r.id);   // veio de extrato ou fatura; o resto foi lançado à mão
+const dias = (a, b) => Math.abs(Date.parse(a) - Date.parse(b)) / 864e5;
+const idPar = (a, b) => "par-" + [a, b].sort().join("~");
+const mantido = (a, b) => { const p = reg[idPar(a, b)]; return !!p && !p.del; };
+// Mesmo valor e mesmas parcelas. Dois do banco: só no mesmo dia e com nome parecido. Lançado à mão e banco: até 3 dias. Dois à mão: mesmo dia.
+function igual(a, b) {
+  if (a.valor !== b.valor || (a.parc || 1) !== (b.parc || 1)) return false;
+  const d = dias(a.data, b.data), pa = doBanco(a), pb = doBanco(b), nome = parecidos(a.desc, b.desc);
+  if (pa && pb) return d === 0 && nome;
+  return d <= (pa || pb ? 3 : 0) && (!a.desc || !b.desc || nome);
+}
+// Cada lançamento aparece em um par só, com o mais próximo. Par que a pessoa mandou manter não volta.
+function repetidos() {
+  const gs = vivos("gasto"), porValor = {}, pares = [], usado = new Set();
+  const decididos = new Set(vivos("par").flatMap(p => [p.a, p.b]));
+  for (const g of gs) (porValor[g.valor] = porValor[g.valor] || []).push(g);
+  for (const l of Object.values(porValor)) for (let i = 0; i < l.length; i++) for (let j = i + 1; j < l.length; j++) {
+    const a = l[i], b = l[j];
+    if (mantido(a.id, b.id) || !igual(a, b)) continue;
+    // lançado à mão que já foi conferido com um do banco não é comparado com os outros do banco
+    if (doBanco(a) !== doBanco(b) && decididos.has(doBanco(a) ? b.id : a.id)) continue;
+    pares.push({ a, b, d: dias(a.data, b.data) });
+  }
+  for (const g of gs) {
+    if (g.parc > 1) continue;
+    const f = valendo(g.data.slice(0, 7)).find(f => f.lado === "sai" && f.valor === g.valor && !mantido(g.id, f.id) && (parecidos(g.desc, f.nome) || !g.desc && !doBanco(g)));
+    if (f) pares.push({ a: g, b: f, d: 9 });
+  }
+  return pares.sort((x, y) => x.d - y.d || y.a.data.localeCompare(x.a.data) || x.a.id.localeCompare(y.a.id)).filter(p => !usado.has(p.a.id) && !(p.b.tipo === "gasto" && usado.has(p.b.id)) && usado.add(p.a.id) && usado.add(p.b.id));
+}
+// ---------- teto por categoria: só compra à vista feita no mês, dos dois juntos ----------
+const tetos = () => CATS.map((c, i) => ({ c, i, t: reg["teto-" + i] })).filter(x => x.t && !x.t.del && x.t.valor);
+const gastoCat = (c, m) => soma(vivos("gasto").filter(g => g.cat === c && (g.parc || 1) === 1 && g.data.slice(0, 7) === m));
+// ---------- extrato do banco ----------
+// st: entra | dup (parece repetido) | fora. "sim" diz se vai entrar; a pessoa pode trocar em todos, menos nos que já estão no app.
+function conferir(x) {
+  const gs = vivos("gasto"), usado = new Set(), vista = gs.filter(g => (g.parc || 1) === 1).map(g => g.data.slice(0, 7)).sort();
+  const comeco = vista[0] || hoje().slice(0, 7), pessoasN = pessoas().map(p => p.nome), nc = x.linhas.filter(l => l.nocredito).map(l => l.data + l.valor);   // Pix no crédito: entra e sai o mesmo valor no mesmo dia
+  const pref = "g-x" + x.conta + "-", vistoAgora = new Set(), nCart = vivos("cartao").filter(c => c.id !== x.cartao);
+  const r = x.linhas.map(l => ({ ...l, cat: "", st: "", por: "" }));
+  const fora = (l, por, trava) => { l.st = "fora"; l.por = por; l.trava = !!trava; }, dup = (l, por, de) => { l.st = "dup"; l.por = por; l.par = de; };
+  for (const l of r) {
+    if (vistoAgora.has(l.id)) { fora(l, "aparece duas vezes nos arquivos", true); continue; }
+    vistoAgora.add(l.id);
+    if (reg[l.id]) { fora(l, reg[l.id].del ? "você apagou antes" : "já está no app", !reg[l.id].del); usado.add(l.id); if (reg[l.id].del) l.volta = true; }
+    else if (!l.sai) fora(l, l.estorno ? "estorno: corrija ou apague a compra" : l.fatura ? "pagamento da fatura" : l.nocredito ? "Pix no crédito" : "dinheiro que entrou", true);
+    else if (l.fatura) fora(l, "pagamento da fatura: as compras já contam", true);
+    else if (l.forma === "pix" && !l.boleto && nc.includes(l.data + l.valor)) { nc.splice(nc.indexOf(l.data + l.valor), 1); fora(l, "Pix no crédito: vem na fatura do cartão"); }
+  }
+  // parcelas que já estão no app: mesmo número de parcelas, valor e mês
+  for (const l of r) if (!l.st && l.n) {
+    const m = l.data.slice(0, 7), g = gs.filter(g => !usado.has(g.id) && g.parc === l.n && Math.abs(parcela(g.valor, l.n, l.k - 1) - l.valor) <= 2 && Math.abs(numMes(m) - numMes(g.data.slice(0, 7)) + 1 - l.k) <= 1).sort((a, b) => parecidos(l.desc, b.desc) - parecidos(l.desc, a.desc))[0];
+    if (g) { usado.add(g.id); parecidos(l.desc, g.desc) ? fora(l, "já está no app", true) : dup(l, "mesma parcela de " + (g.desc || g.cat), g); }
+  }
+  for (const l of r) if (!l.st && l.data.slice(0, 7) < comeco) fora(l, "antes de começar a usar o Gastei");
+  // compra que já está no app: primeiro o mesmo dia e o nome parecido, depois o resto. Cada uma casa uma vez só.
+  const cand = [];
+  for (const l of r) if (!l.st && !l.n) for (const g of gs) {
+    if ((g.parc || 1) > 1 || g.valor !== l.valor || usado.has(g.id) || g.id.startsWith(pref)) continue;
+    const d = dias(l.data, g.data), nome = parecidos(l.desc, g.desc);
+    if (d > 3 || !(nome || d === 0 || !doBanco(g) && !g.desc)) continue;
+    cand.push({ l, g, d, p: d * 2 + (nome ? 0 : 1) });
+  }
+  for (const c of cand.sort((a, b) => a.p - b.p)) if (!c.l.st && !usado.has(c.g.id)) { usado.add(c.g.id); dup(c.l, (c.g.desc || c.g.cat) + ", " + dm(c.g.data) + (doBanco(c.g) ? ", já está no app" : ", lançado à mão"), c.g); }
+  for (const l of r) if (!l.st) {
+    const f = valendo(l.data.slice(0, 7)).filter(f => f.lado === "sai").sort((a, b) => (b.valor === l.valor) - (a.valor === l.valor)).find(f => f.valor === l.valor || parecidos(l.desc, semNomes(f.nome, pessoasN)));
+    const entre = l.forma === "pix" && !l.boleto && pessoasN.some(n => { const q = semAcento(n).split(" ")[0]; return semAcento(l.desc).split(" ").some(p => p === q || q.length > 3 && p.startsWith(q)); });
+    if (entre) dup(l, "parece Pix entre vocês" + (f && f.valor === l.valor ? ", ou " + f.nome : ""));
+    else if (f) dup(l, "parece " + f.nome + ", que já está em Todo mês", f);
+    else if (l.boleto && nCart.some(c => parecidos(l.desc, semNomes(c.nome, pessoasN)))) dup(l, "parece a fatura de um cartão");
+  }
+  for (const l of r) if (l.iof && l.st !== "fora") { const p = l.fit && r.find(o => o !== l && !o.iof && o.fit === l.fit); if (p) { l.st = p.st === "entra" ? "" : p.st; l.por = p.por; l.trava = p.trava; l.par = p.par; } }
+  for (const l of r) {
+    if (!l.st) l.st = "entra";
+    l.sim = l.st === "entra";
+    const antes = l.sai && gs.filter(g => g.desc && parecidos(l.desc, g.desc)).sort((a, b) => b.data.localeCompare(a.data))[0];
+    l.cat = antes ? antes.cat : X.palpite(l.texto);
+  }
+  return r.sort((a, b) => b.data.localeCompare(a.data));
+}
+const numMes = m => { const [a, b] = m.split("-").map(Number); return a * 12 + b; };
+const dm = d => d.slice(8) + "/" + d.slice(5, 7);
+const semNomes = (s, nomes) => s.split(" ").filter(p => !nomes.some(n => semAcento(n).split(" ")[0] === semAcento(p))).join(" ");
+function gravarExtrato() {
+  const upd = Date.now(), o = { ...reg }, poe = r => { o[r.id] = { ...r, upd: Math.max(upd, ((o[r.id] && o[r.id].upd) || 0) + 1) }; };
+  let n = 0;
+  for (const l of ext.linhas) {
+    if (!l.sim || l.trava || o[l.id] && !o[l.id].del) continue;
+    let data = l.data;
+    if (l.n) { const m = mesMais(l.data.slice(0, 7), 1 - l.k), [a, b] = m.split("-").map(Number); data = m + "-" + p2(Math.min(Number(l.data.slice(8)), new Date(a, b, 0).getDate())); }
+    poe({ id: l.id, tipo: "gasto", valor: l.valor * (l.n || 1), data, cat: l.cat, forma: l.forma, ...(l.forma !== "pix" && ext.cartao ? { cartao: ext.cartao } : {}), ...(l.n ? { parc: l.n } : {}), desc: l.desc, ...(eu() ? { de: ext.de } : {}) });
+    if (l.par) poe({ id: idPar(l.id, l.par.id), tipo: "par", a: l.id, b: l.par.id });
+    n++;
+  }
+  if (ext.cartao) poe({ id: "conta-" + ext.conta, tipo: "conta", cartao: ext.cartao, ...(eu() ? { de: ext.de } : {}) });
+  if (!loc.gravar("reg", o)) { alert("Não consegui salvar neste aparelho. Libere espaço e tente de novo."); return -1; }
+  reg = o; sincronizar(); return n;
+}
+async function abrirExtrato(arqs) {
+  const lidos = [], ruins = [];
+  for (const a of arqs) {
+    let x = null;
+    try { if (a.size < 5e6) x = X.ler(await a.arrayBuffer()); } catch (e) { console.error(e); }
+    x && x.linhas.length ? lidos.push(x) : ruins.push(a.name);
+  }
+  if (ruins.length) alert("Não consegui ler: " + ruins.join(", ") + ".\n\nNo app do banco, exporte o extrato ou a fatura em OFX.");
+  if (!lidos.length) return;
+  // um banco por vez: cada conta tem o seu cartão e o seu dono
+  const conta = lidos[0].conta, mesmos = lidos.filter(x => x.conta === conta), c = reg["conta-" + conta];
+  if (mesmos.length < lidos.length) alert("Os arquivos são de contas diferentes. Vou mostrar a primeira; depois leia as outras.");
+  ext = { conta, fatura: mesmos[0].fatura, brutas: mesmos.flatMap(x => x.linhas), ruins: mesmos.reduce((s, x) => s + x.ruins, 0), cartao: c && reg[c.cartao] && !reg[c.cartao].del ? c.cartao : "", de: c && c.de || eu() };
+  ext.linhas = conferir({ ...ext, linhas: ext.brutas });
+  tela = "extrato"; menu = false; $("app").scrollTop = 0; render();
+}
 // ---------- só visual ----------
 let quem = 0, bar = 0, menu = false, salvou = 0, abriuEm = 0;   // nada disso é gravado
 const I = {
-  inicio: '<path d="M3 11 12 4l9 7v9h-6v-6H9v6H3z"/>', mes: '<path d="M4 9h13l-3-4M20 15H7l3 4"/>', cartoes: '<rect x="3" y="5" width="18" height="14" rx="3"/><path d="M3 10h18"/>', futuro: '<rect x="4" y="5" width="16" height="15" rx="3"/><path d="M4 10h16M8 3v4M16 3v4"/>', tri: '<path d="M4 7h16M4 12h16M4 17h16"/>', volta: '<path d="M14 6l-6 6 6 6"/>',
+  lanc: '<path d="M9 6h11M9 12h11M9 18h11"/><circle cx="4.5" cy="6" r="1"/><circle cx="4.5" cy="12" r="1"/><circle cx="4.5" cy="18" r="1"/>', inicio: '<path d="M3 11 12 4l9 7v9h-6v-6H9v6H3z"/>', mes: '<path d="M4 9h13l-3-4M20 15H7l3 4"/>', cartoes: '<rect x="3" y="5" width="18" height="14" rx="3"/><path d="M3 10h18"/>', futuro: '<rect x="4" y="5" width="16" height="15" rx="3"/><path d="M4 10h16M8 3v4M16 3v4"/>', tri: '<path d="M4 7h16M4 12h16M4 17h16"/>', volta: '<path d="M14 6l-6 6 6 6"/>',
   Mercado: '<path d="M3 4h3l2 11h10l2-8H7"/><circle cx="9" cy="19" r="1.3"/><circle cx="17" cy="19" r="1.3"/>', "Comer fora": '<path d="M7 3v18M4 3v5a3 3 0 0 0 6 0V3M17 21V3c-3 2-3 8 0 10"/>', Transporte: '<path d="M4 16v-4l2-6h12l2 6v4zM4 12h16"/><circle cx="8" cy="17" r="1.6"/><circle cx="16" cy="17" r="1.6"/>', Casa: '<path d="M3 11 12 4l9 7v9H3z"/>', Outros: '<circle cx="5" cy="12" r="1"/><circle cx="12" cy="12" r="1"/><circle cx="19" cy="12" r="1"/>'
 };
 const CORES = ["#7fd1ff", "#ffc46b", "#c5b0ff", "#ff9f9f", "#b7c6da"];
 const svg = k => `<svg viewBox="0 0 24 24" aria-hidden="true">${I[k]}</svg>`;
 const bola = (k, cor) => `<span class="bola" style="--k:${cor}">${svg(k)}</span>`;
-const TELAS = [["inicio", "Início"], ["mes", "Todo mês"], ["cartoes", "Cartões"], ["futuro", "Próximos meses"]];
+const TELAS = [["inicio", "Início"], ["lanc", "Lançamentos"], ["mes", "Todo mês"], ["cartoes", "Cartões"], ["futuro", "Próximos meses"]];
 const tri = () => `<button class="tri" data-menu aria-label="Abrir menu" aria-controls="menu" aria-expanded="${menu}">${svg("tri")}Gastei</button>`;
 function pintaMenu(atual) {
   const enc = loc.ler("enc", false);
   $("raiz").classList.toggle("enc", enc);
-  $("menu").innerHTML = `<strong>Gastei</strong>` + TELAS.map(([t, n]) => `<button data-ir="${t}" aria-label="${n}" title="${n}" ${(atual === "separar" ? "mes" : atual) === t ? 'aria-current="page"' : ""}>${svg(t)}<span>${n}</span></button>`).join("") +
+  $("menu").innerHTML = `<strong>Gastei</strong>` + TELAS.map(([t, n]) => `<button data-ir="${t}" aria-label="${n}" title="${n}" ${({ separar: "mes", repetidos: "lanc", extrato: "lanc" }[atual] || atual) === t ? 'aria-current="page"' : ""}>${svg(t)}<span>${n}</span></button>`).join("") +
     `<button class="rec" data-encolher aria-label="${enc ? "Abrir menu" : "Encolher menu"}" title="${enc ? "Abrir menu" : "Encolher menu"}">${svg(enc ? "tri" : "volta")}<span>Encolher menu</span></button>`;
 }
 // Menu aberto (celular) e folha deixam o fundo sem foco.
@@ -193,9 +308,10 @@ function maiores() {
   }).join("") + `<button class="link esq" data-ir="mes">Ver todas</button></div>`;
 }
 function inicio() {
-  const r = resumo(), u = reg[loc.ler("ultimo", "")];
+  const r = resumo(), u = reg[loc.ler("ultimo", "")], nr = repetidos().length;
   const g = DEMO ? "Demonstração" : { ok: "Guardado no Google Drive", indo: "Guardando…", erro: "Não consegui guardar no Drive. Está salvo neste aparelho" }[estado];
   const avisos = (naTela().some(velho) ? `<button class="pag" data-ir="mes"><span>Falta preencher valor de ${MESES[new Date().getMonth()]}</span><b>Ver</b></button>` : "") +
+    (nr ? `<button class="pag alerta" data-ir="repetidos"><span>${nr === 1 ? "1 lançamento parece repetido" : nr + " lançamentos parecem repetidos"}</span><b>Ver</b></button>` : "") +
     (chegou ? `<button class="pag" data-ir="lista"><span>Chegou uma lista de lançamentos</span><b>Ver</b></button>` : "");
   const pe = `${u && !u.del ? `<div class="ult"><span>${esc(u.cat)} ${R(u.valor)}${u.parc > 1 ? ` em ${u.parc}×` : ""}${nomePag(u) ? " · " + esc(nomePag(u)) : ""}</span><button class="link" data-desfazer>Desfazer</button></div>` : ""}
     ${g ? `<div class="m drive">${g}</div>` : `<button class="link drive" data-entrar>Entrar no Google para guardar</button>`}`;
@@ -205,8 +321,71 @@ function inicio() {
     : p.sobra < 0 ? anel(`${esc(p.nome)}, falta`, p.sobra, true, "") : anel(`${esc(p.nome)} pode gastar`, p.livre, false, porDia(p.livre, true));
   const botoes = !r.cada ? "" : `<div class="pts" role="group" aria-label="De quem">${["Os dois", ...r.cada.map(x => x.nome)].map((n, i) => `<button data-quem="${i}" aria-pressed="${i === (p ? quem : 0)}" class="${i && r.cada[i - 1].sobra < 0 ? "falta" : ""}">${esc(n)}</button>`).join("")}</div>`;
   return `<div class="tela ini">${tri()}${avisos}<div class="colunas"><div class="col">${circulo}${botoes}${p && p.sobra >= 0 && p.livre < p.sobra ? `<p class="m cobre">já cobrindo a falta de ${esc(p.cobre)}</p>` : ""}
-    ${r.fatura ? `<div class="cx"><p class="m">Cartão para pagar em ${nomeMes(mesMais(hoje().slice(0, 7), 1))}</p><strong class="v">${R(r.fatura)}</strong></div>` : ""}${pe}</div>
+    ${r.fatura ? `<div class="cx"><p class="m">Cartão para pagar em ${nomeMes(mesMais(hoje().slice(0, 7), 1))}</p><strong class="v">${R(r.fatura)}</strong></div>` : ""}${cxTetos()}${pe}</div>
     <div class="col">${grafico()}${maiores()}</div></div></div>`;
+}
+function cxTetos() {
+  const m = hoje().slice(0, 7), l = tetos();
+  if (!l.length) return `<button class="pag" data-tetos><span>Teto de gasto por categoria</span><b>Definir</b></button>`;
+  return `<div class="cx"><h2>Teto de ${nomeMes(m)}</h2>` + l.map(({ c, i, t }) => {
+    const g = gastoCat(c, m), r = t.valor - g;
+    return `<div class="teto"><div><span>${c}</span><b class="${r < 0 ? "falta" : ""}">${r < 0 ? "passou " : r ? "resta " : "acabou, "}${R(Math.abs(r))}</b></div><i style="--p:${Math.min(100, g / t.valor * 100)}%;--k:${r < 0 ? "var(--ne)" : CORES[i]}"></i><small>${R(g)} de ${R(t.valor)}</small></div>`;
+  }).join("") + `<button class="link esq" data-tetos>Mudar tetos</button></div>`;
+}
+const linhaG = (g, m) => {
+  const k = g.parc > 1 ? numMes(m) - numMes(g.data.slice(0, 7)) + 1 : 0;
+  return `<button class="li" data-gasto="${esc(g.id)}">${bola(I[g.cat] ? g.cat : "Outros", CORES[Math.max(0, CATS.indexOf(g.cat))])}<span class="t">${esc(g.desc || g.cat)}<small>${[g.desc ? g.cat : "", nomePag(g), k ? `parcela ${k}/${g.parc}` : "", eu() ? nomeDono(dono(g)) : ""].filter(Boolean).map(esc).join(" · ")}</small></span><b>${R(noMes(g, m))}</b></button>`;
+};
+const cxApagado = () => apagado && reg[apagado] && reg[apagado].del ? `<div class="ult"><span>Apagado: ${esc(reg[apagado].desc || reg[apagado].cat)} ${R(reg[apagado].valor)}</span><button class="link" data-voltar>Desfazer</button></div>` : "";
+function telaLanc() {
+  const m = mesL || hoje().slice(0, 7), nr = repetidos().length, todos = vivos("gasto").filter(g => noMes(g, m)), l = todos.filter(g => !catL || g.cat === catL);
+  const ord = (x, y) => y.data.localeCompare(x.data) || (y.upd || 0) - (x.upd || 0), novas = l.filter(g => g.data.slice(0, 7) === m).sort(ord), velhas = l.filter(g => g.data.slice(0, 7) !== m).sort(ord);
+  const porDia = {}; for (const g of novas) (porDia[g.data] = porDia[g.data] || []).push(g);
+  const sm = x => x.reduce((s, g) => s + noMes(g, m), 0), cats = CATS.filter(c => todos.some(g => g.cat === c) || c === catL);
+  return `<div class="tela">${tri()}${nr ? `<button class="pag alerta" data-ir="repetidos"><span>${nr === 1 ? "1 lançamento parece repetido" : nr + " lançamentos parecem repetidos"}</span><b>Ver</b></button>` : ""}${cxApagado()}
+    <div class="mesn"><button data-mes="-1" aria-label="Mês anterior">${svg("volta")}</button><div><h2>${nomeMes(m)}${m.slice(0, 4) === hoje().slice(0, 4) ? "" : " de " + m.slice(0, 4)}</h2><strong class="v">${R(sm(l))}</strong><span class="m">${catL || "sem as contas de todo mês"}</span></div><button class="ir" data-mes="1" aria-label="Próximo mês">${svg("volta")}</button></div>
+    ${cats.length > 1 || catL ? `<div class="pts">${["", ...cats].map(c => `<button data-filtro="${c}" aria-pressed="${c === catL}">${c || "Tudo"}</button>`).join("")}</div>` : ""}
+    <button class="pag" data-extrato><span>Extrato ou fatura do banco (OFX)</span><b>Ler</b></button>
+    ${Object.entries(porDia).map(([d, x]) => `<div class="cx dia"><div class="m">${d === hoje() ? "Hoje, " : ""}${dm(d)}</div>${x.map(g => linhaG(g, m)).join("")}</div>`).join("")}
+    ${velhas.length ? `<div class="cx dia"><div class="m">Parcelas de compras antigas, ${R(sm(velhas))}</div>${velhas.map(g => linhaG(g, m)).join("")}</div>` : ""}
+    ${l.length ? "" : `<div class="cx m">Nada lançado ${catL ? "em " + catL + " " : ""}neste mês.</div>`}
+    <button class="link esq" data-tetos>Teto de gasto por categoria</button></div>`;
+}
+function telaRepetidos() {
+  const l = repetidos();
+  const lado = (r, fixo) => `<div class="par"><b>${esc(fixo ? r.nome : r.desc || r.cat)}</b><small>${(fixo ? ["conta de todo mês", r.cartao && reg[r.cartao] ? "no cartão " + reg[r.cartao].nome : ""] : [dm(r.data), r.desc ? r.cat : "", nomePag(r), r.parc > 1 ? r.parc + "×" : "", eu() ? nomeDono(dono(r)) : "", doBanco(r) ? "veio do banco" : "lançado à mão"]).filter(Boolean).map(esc).join(" · ")}</small>${fixo ? "" : `<button class="op tira" data-apaga="${esc(r.id)}">Apagar este</button>`}</div>`;
+  return `<div class="tela">${tri()}<button class="link topo" data-ir="lanc">‹ Voltar</button><h2>${l.length ? "Parecem repetidos" : "Nenhum lançamento repetido"}</h2>${l.length ? `<div class="m">Se for a mesma compra, apague um dos dois. Se forem compras diferentes, mantenha.</div>` : ""}${cxApagado()}
+    ${l.map(p => { const fixo = p.b.tipo === "fixo"; return `<div class="cx"><strong class="v">${R(p.a.valor)}</strong><div class="pares">${lado(p.a)}${lado(p.b, fixo)}</div><button class="op" data-mantem="${esc(p.a.id)}" data-com="${esc(p.b.id)}">Manter os dois</button></div>`; }).join("")}</div>`;
+}
+function telaExtrato() {
+  const b = st => ext.linhas.map((l, i) => ({ ...l, i })).filter(l => l.st === st), falta = !ext.cartao && (ext.fatura || ext.linhas.some(l => l.sim && l.forma === "debito"));
+  const vai = ext.linhas.filter(l => l.sim), dups = b("dup"), fora = b("fora");
+  const lin = l => `<div class="ext"><label class="chk"><input type="checkbox" data-sim="${l.i}" ${l.sim ? "checked" : ""}><span class="t">${esc(l.desc || "Sem nome")}<small>${dm(l.data)}${l.n ? ` · parcela ${l.k}/${l.n}` : ""}${l.por ? " · " + esc(l.por) : ""}</small></span><b>${R(l.valor)}</b></label>${l.sim ? `<select data-catx="${l.i}" aria-label="Categoria de ${esc(l.desc)}">${CATS.map(c => `<option ${c === l.cat ? "selected" : ""}>${c}</option>`).join("")}</select>` : ""}</div>`;
+  return `<div class="tela">${tri()}<button class="link topo" data-ir="lanc">‹ Cancelar</button><h2>${ext.fatura ? "Fatura do cartão" : "Extrato da conta"}</h2>
+    <div class="cx"><label>${ext.fatura ? "De qual cartão é?" : "De qual conta é?"}<select id="exC"><option value="">Escolha</option>${vivos("cartao").map(c => `<option value="${esc(c.id)}" ${c.id === ext.cartao ? "selected" : ""}>${esc(c.nome)}</option>`).join("")}</select></label>
+      ${eu() ? `<label>De quem são os gastos?<select id="exD">${[eu(), "nos", outra().id].map(d => `<option value="${d}" ${d === ext.de ? "selected" : ""}>${esc(nomeDono(d))}</option>`).join("")}</select></label>` : ""}
+      ${vivos("cartao").length ? "" : `<div class="m">Cadastre o cartão antes: + Gastei, Trocar, Adicionar cartão.</div>`}</div>
+    ${ext.ruins ? `<div class="cx falta">${ext.ruins} linha${ext.ruins > 1 ? "s" : ""} do arquivo não deu para ler. Confira com o banco.</div>` : ""}
+    ${dups.length ? `<div class="cx"><h2>Parecem repetidos (${dups.length})</h2><div class="m">Não vão entrar. Marque só se for outra compra.</div>${dups.map(lin).join("")}</div>` : ""}
+    <div class="cx"><h2>Novos (${b("entra").length})</h2>${b("entra").map(lin).join("") || `<div class="m">Nada novo neste arquivo.</div>`}</div>
+    ${fora.length ? `<details class="cx" ${ext.verFora ? "open" : ""}><summary>Ficam de fora (${fora.length})</summary>${fora.map(l => l.trava ? `<div class="ext"><div class="chk"><span class="t">${esc(l.desc || "Sem nome")}<small>${dm(l.data)} · ${esc(l.por)}</small></span><b>${R(l.valor)}</b></div></div>` : lin(l)).join("")}</details>` : ""}
+    <button class="cheio" data-gravax ${vai.length && !falta ? "" : "disabled"}>${falta ? "Escolha o cartão ou a conta" : vai.length ? `Colocar ${vai.length} no Gastei, ${R(soma(vai))}` : "Nada para colocar"}</button></div>`;
+}
+function abrirGasto(g) {
+  gx = g.id;
+  $("gxV").value = (g.valor / 100).toFixed(2).replace(".", ","); $("gxN").value = g.desc || ""; $("gxD").value = g.data;
+  const op = (v, t, s) => `<option value="${esc(v)}" ${s ? "selected" : ""}>${esc(t)}</option>`, at = (g.forma || "") + "|" + (g.cartao || "");
+  $("gxC").innerHTML = [...new Set([...CATS, g.cat])].map(c => op(c, c, c === g.cat)).join("");
+  const f = [["pix|", "Pix"], ...vivos("cartao").flatMap(c => [["debito|" + c.id, c.nome + " débito"], ["credito|" + c.id, c.nome + " crédito"]])];
+  if (!f.some(x => x[0] === at)) f.push([at, nomePag(g) || "Não informado"]);
+  $("gxF").innerHTML = f.map(x => op(x[0], x[1], x[0] === at)).join("");
+  $("gxP").value = g.parc || 1; $("gxLQ").hidden = !eu();
+  if (eu()) $("gxQ").innerHTML = [eu(), "nos", outra().id].map(d => op(d, nomeDono(d), d === dono(g))).join("");
+  $("gxE").hidden = true; parcGasto(); $("gx").showModal();
+}
+function parcGasto() {
+  const cr = $("gxF").value.startsWith("credito"), n = cr ? Number($("gxP").value) || 1 : 1, v = centavos($("gxV").value);
+  $("gxLP").hidden = !cr; $("gxLV").firstChild.data = n > 1 ? "Valor total da compra" : "Valor"; $("gxR").hidden = !(n > 1 && v); if (n > 1 && v) $("gxR").textContent = `${n}× de ${R(parcela(v, n, 1))}`;
 }
 function folha() {
   const v = centavos(dig || "0"), pg = pagAtual(), num = "R$ " + (dig ? dig.replace(/^\d+/, x => Number(x).toLocaleString("pt-BR")) : "0");
@@ -230,7 +409,7 @@ function render() {
     return;
   }
   const lanca = tela === "gastei";
-  const base = lanca || tela === "lista" && !chegou || tela === "separar" && !eu() ? "inicio" : tela;
+  const base = lanca || tela === "lista" && !chegou || tela === "extrato" && !ext || tela === "separar" && !eu() ? "inicio" : tela;
   const fab = !lanca && TELAS.some(t => t[0] === base) && !!resumo().entra;
   $("menu").hidden = false; pintaMenu(base);
   if (base === "inicio") {
@@ -247,6 +426,12 @@ function render() {
       bloco("Vão aparecer também no cartão", lig, v) + bloco("Entra", l.filter(r => r.lado === "entra"), v) + bloco("Sai todo mês", l.filter(r => r.lado === "sai"), v) +
       bloco("Parcelas (valor por mês)", g.filter(r => r.parc), r => parcela(r.valor, r.parc, 1)) +
       bloco("Gastos deste mês", g.filter(r => !r.parc && r.data.slice(0, 7) === m), v) + bloco("Gastos de outros meses", g.filter(r => !r.parc && r.data.slice(0, 7) !== m), v) + "</div>";
+  } else if (base === "lanc") {
+    a.innerHTML = telaLanc();
+  } else if (base === "repetidos") {
+    a.innerHTML = telaRepetidos();
+  } else if (base === "extrato") {
+    a.innerHTML = telaExtrato();
   } else if (base === "cartoes") {
     const m = hoje().slice(0, 7), [ay, am] = m.split("-").map(Number);
     a.innerHTML = `<div class="tela">${tri()}<h2>Crédito em ${MESES[am - 1]}</h2><div class="m">Sai da conta em ${nomeMes(mesMais(m, 1))}</div>` + (vivos("cartao").map(c => {
@@ -360,7 +545,16 @@ $("raiz").addEventListener("click", e => {
     const f = [...document.querySelectorAll("[data-troca]")].find(x => x.dataset.troca === d.troca); if (f) f.focus({ preventScroll: true });
   }
   else if ("nomes" in d) { const p = pessoas(); $("n1").value = p[0] ? p[0].nome : ""; $("n2").value = p[1] ? p[1].nome : ""; $("peD").hidden = !!p.length; $("n1").parentNode.firstChild.data = p.length ? "Primeira pessoa" : "Seu nome"; $("n2").parentNode.firstChild.data = p.length ? "Segunda pessoa" : "Nome da outra pessoa"; $("pe").showModal(); }
-  else if (d.ir) { menu = false; tela = d.ir; de = ""; $("app").scrollTop = 0; aberto = ""; dig = ""; parc = 1; render(); }
+  else if (d.gasto) { if (reg[d.gasto] && !reg[d.gasto].del) abrirGasto(reg[d.gasto]); else render(); }
+  else if (d.mes) { mesL = mesMais(mesL || hoje().slice(0, 7), Number(d.mes)); $("app").scrollTop = 0; render(); refocar(`[data-mes="${d.mes}"]`); }
+  else if ("filtro" in d) { catL = d.filtro; render(); refocar(`[data-filtro="${catL}"]`); }
+  else if ("extrato" in d) { $("arqx").value = ""; $("arqx").click(); }
+  else if ("tetos" in d) abrirTetos();
+  else if (d.apaga) apagar(d.apaga);
+  else if (d.mantem) { gravar({ id: idPar(d.mantem, d.com), tipo: "par", a: d.mantem, b: d.com }); render(); }
+  else if ("voltar" in d) { if (reg[apagado]) gravar({ ...reg[apagado], del: false }); apagado = null; render(); }
+  else if ("gravax" in d) { if (b.disabled) return; const n = gravarExtrato(); if (n < 0) return; ext = null; tela = repetidos().length ? "repetidos" : "lanc"; $("app").scrollTop = 0; render(); }
+  else if (d.ir) { if (d.ir === "lanc" && tela !== "repetidos") mesL = catL = ""; ext = null; apagado = null; menu = false; tela = d.ir; de = ""; $("app").scrollTop = 0; aberto = ""; dig = ""; parc = 1; render(); }
   else if (d.tecla) tecla(d.tecla);
   else if ("colocar" in d) {
     reg = comLista(); chegou = null; tela = "inicio";
@@ -373,7 +567,8 @@ $("raiz").addEventListener("click", e => {
     const id = "g-" + crypto.randomUUID();
     loc.gravar("ultimo", id);
     gravar({ id, tipo: "gasto", valor: centavos(dig), data: hoje(), cat: d.cat, ...pagAtual(), ...(parc > 1 ? { parc } : {}), ...(eu() ? { de: de || eu() } : {}) });
-    dig = ""; de = ""; parc = 1; tela = "inicio"; salvou = Date.now(); render();
+    dig = ""; de = ""; parc = 1; salvou = Date.now(); apagado = null;
+    tela = repetidos().some(p => p.a.id === id || p.b.id === id) ? "repetidos" : "inicio"; if (tela !== "inicio") $("app").scrollTop = 0; render();
   }
   else if (d.novo) abrirFixo({ lado: d.novo });
   else if (d.fixo) abrirFixo(reg[d.fixo]);
@@ -391,6 +586,44 @@ $("form").addEventListener("submit", e => {
   $("dlg").close(); render();
 });
 function fecharEdit() { $("dlg").close(); render(); if (edit.tipo === "cartao") abrirPag(); }
+function apagar(id) { if (reg[id]) gravar({ ...reg[id], del: true }); if (loc.ler("ultimo", "") === id) loc.apagar("ultimo"); apagado = id; render(); }
+for (const [i, e] of [["gxF", "change"], ["gxP", "input"], ["gxV", "input"]]) $(i).addEventListener(e, parcGasto);
+$("gxX").onclick = () => $("gx").close();
+$("gxA").onclick = () => { $("gx").close(); $("app").scrollTop = 0; apagar(gx); };
+$("gxForm").addEventListener("submit", e => {
+  e.preventDefault();
+  const er = t => { $("gxE").textContent = t; $("gxE").hidden = false; }, valor = centavos($("gxV").value), data = $("gxD").value, [forma, cartao] = $("gxF").value.split("|"), n = forma === "credito" ? Number($("gxP").value || 1) : 1, desc = $("gxN").value.trim();
+  if (!valor) return er("Digite um valor, como 45 ou 89,90.");
+  if (!/^20\d\d-\d\d-\d\d$/.test(data)) return er("Escolha a data.");
+  if (!Number.isInteger(n) || n < 1 || n > 99) return er("Parcelas: de 1 a 99.");
+  const { parc: _p, cartao: _c, desc: _d, forma: _f, ...r } = reg[gx];
+  gravar({ ...r, valor, data, cat: $("gxC").value, ...(forma ? { forma } : {}), ...(cartao ? { cartao } : {}), ...(n > 1 ? { parc: n } : {}), ...(desc ? { desc } : {}), ...(eu() ? { de: $("gxQ").value } : {}) });
+  $("gx").close(); render();
+});
+function abrirTetos() { $("ttL").innerHTML = CATS.map((c, i) => { const t = reg["teto-" + i]; return `<label class="campo"><span>${c}</span><input data-teto="${i}" inputmode="decimal" autocomplete="off" placeholder="sem teto" value="${t && !t.del && t.valor ? (t.valor / 100).toFixed(2).replace(".", ",") : ""}"></label>`; }).join(""); $("ttE").hidden = true; $("tt").showModal(); }
+$("ttX").onclick = () => $("tt").close();
+$("ttForm").addEventListener("submit", e => {
+  e.preventDefault();
+  const l = [...document.querySelectorAll("[data-teto]")].map(x => ({ i: x.dataset.teto, s: x.value.trim(), v: centavos(x.value) })), ruim = l.find(x => x.s && !x.v && !/^[0,.]+$/.test(x.s));
+  if (ruim) { $("ttE").textContent = "Confira o valor de " + CATS[ruim.i] + "."; $("ttE").hidden = false; return; }
+  for (const { i, v } of l) { const id = "teto-" + i, a = reg[id], at = a && !a.del ? a.valor : 0; if (v !== at) gravar({ id, tipo: "teto", cat: CATS[i], valor: v, del: !v }); }
+  $("tt").close(); render();
+});
+$("arqx").addEventListener("change", e => { const l = [...e.target.files]; if (l.length) abrirExtrato(l); });
+$("app").addEventListener("toggle", e => { if (ext && e.target.tagName === "DETAILS") ext.verFora = e.target.open; }, true);
+$("app").addEventListener("change", e => {
+  const d = e.target.dataset; if (!ext) return;
+  if (e.target.id === "exC") {
+    // trocar o cartão refaz a conferência, mas guarda o que a pessoa já marcou
+    const antes = new Map(ext.linhas.map(l => [l.id, l])); ext.cartao = e.target.value;
+    ext.linhas = conferir({ ...ext, linhas: ext.brutas }).map(l => { const a = antes.get(l.id); return a && a.mexeu && !l.trava ? { ...l, sim: a.sim, cat: a.cat, mexeu: true } : l; });
+  }
+  else if (e.target.id === "exD") ext.de = e.target.value;
+  else if (d.sim) { ext.linhas[d.sim].sim = e.target.checked; ext.linhas[d.sim].mexeu = true; }
+  else if (d.catx) { ext.linhas[d.catx].cat = e.target.value; ext.linhas[d.catx].mexeu = true; }
+  else return;
+  render(); refocar(e.target.id ? "#" + e.target.id : d.sim ? `[data-sim="${d.sim}"]` : `[data-catx="${d.catx}"]`);
+});
 $("cancelar").onclick = fecharEdit;
 $("tirar").onclick = () => { if (confirm("Remover " + edit.nome + "?")) { gravar({ ...edit, del: true }); fecharEdit(); } };
 matchMedia("(max-width:700px)").addEventListener("change", () => { menu = false; travas(); });
@@ -457,7 +690,7 @@ async function sincronizar() {
     } catch (e) { console.error(e); }
   } catch (e) { estado = e instanceof G.SemLogin ? "" : "erro"; if (estado) console.error(e); }
   rodando = false;
-  if (tela !== "gastei" && tela !== "lista") render();
+  if (tela !== "gastei" && tela !== "lista" && tela !== "extrato") render();
   if (deNovo) { deNovo = false; sincronizar(); }
 }
 function acordar() { if (document.visibilityState !== "visible") return; if (tela === "inicio" && G.podeRenovar()) return G.entrar(true); if (tela === "inicio") render(); sincronizar(); }
