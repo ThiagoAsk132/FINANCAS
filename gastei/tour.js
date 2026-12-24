@@ -13,14 +13,15 @@ const veja = (a, t) => ({ tipo: "veja", a, t }), toque = (a, t, ok) => ({ tipo: 
 const irPara = (tela, nome) => [{ ...toque(".tri", "Toque nos três riscos para abrir o menu."), se: () => visivel(q(".tri")) }, toque(`#menu [data-ir="${tela}"]`, `Toque em ${nome}.`)];
 
 const PARTES = [
-  { id: "inicio", nome: "Entender a tela inicial", manual: ["O círculo mostra quanto vai sobrar no mês e quanto dá para gastar por dia.", "Os botões embaixo dele mostram o total dos dois ou de cada pessoa.", "O gráfico mostra quanto fica livre nos próximos meses."],
+  { id: "inicio", nome: "Entender a tela inicial", manual: ["Cada quadro é um mês: a renda, o que já paguei, o que falta pagar e a sobra.", "Pagou uma conta? Toque nela na lista: ela passa para Já paguei. A sobra não muda, porque já descontava essa conta.", "Marcou sem querer? Toque em Desfazer, ou abra Ver o que já paguei e toque nela de novo.", "Toque em outro mês para ver o que vai pagar nele.", "Os botões do alto mostram o total dos dois ou a parte de cada pessoa."],
     passos: [
-      veja(".anel", "Este é o número principal: quanto vai sobrar no mês, já tirando contas e gastos. Embaixo dele, quanto dá para gastar por dia."),
+      veja(".agora .mt", "Este é o mês de agora: a renda, o que já foi pago, o que falta pagar e quanto sobra."),
+      veja(".agora .sob", "A sobra já desconta tudo que falta pagar."),
+      toque('[data-pago="f-alu"]', "Pagou o aluguel? Toque nele para marcar.", () => !q('[data-pago="f-alu"]')),
+      veja(".agora .mt", "O aluguel passou de Falta pagar para Já paguei. A sobra ficou igual."),
+      toque(".mm:not(.agora) [data-abmes]", "Agora toque no mês que vem.", () => q('.mm:not(.agora) [aria-expanded=true]')),
+      veja(".mm:not(.agora) .mc", "Estas são as contas que você já sabe que vai pagar nesse mês."),
       toque('[data-quem="1"]', "Toque em Ana para ver só a parte dela.", () => q('[data-quem="1"][aria-pressed=true]')),
-      veja(".anel", "Agora o círculo mostra quanto a Ana pode gastar. Em Os dois, volta o total."),
-      veja(".ini .col:first-child .cx", "O que foi comprado no crédito este mês. Só sai da conta no mês que vem."),
-      toque('[data-bar="1"]', "Cada barra é um mês. Toque nesta.", () => q('[data-bar="1"][aria-pressed=true]')),
-      veja(".ini .col:last-child .cx", "Aqui aparece quanto fica livre naquele mês e quanto já está comprometido."),
       { ...toque(".tri", "As outras telas ficam no menu. Toque nos três riscos."), se: () => visivel(q(".tri")) },
       veja("#menu", "Este é o menu, com todas as telas do app.")] },
   { id: "lancar", nome: "Lançar um gasto", manual: ["Toque em + Gastei.", "Digite o valor.", "Confira como pagou. Para mudar, toque em Trocar.", "No crédito, toque em Parcelado? se for em mais de uma vez. O valor digitado é o total da compra.", "Escolha se é Meu, Nosso ou da outra pessoa, se vocês separam os gastos.", "Toque na categoria. Já salva."],
@@ -77,9 +78,10 @@ const PARTES = [
       veja(".mesn", "Tudo o que já tem para pagar nesse mês. As setas mudam de mês."),
       toque(".fat:is(summary)", "Toque na fatura para abrir.", () => q("details[open]")),
       veja("details[open]", "Cada compra que entra nessa fatura.")] },
-  { id: "teto", nome: "Definir um teto de gasto", manual: ["Na tela Início, toque em Teto de gasto por categoria.", "Digite o limite do mês nas categorias que quiser. Vazio fica sem teto.", "Toque em Salvar. O Início mostra quanto resta."],
+  { id: "teto", nome: "Definir um teto de gasto", manual: ["No menu, abra Lançamentos e, no fim da tela, toque em Teto de gasto por categoria.", "Digite o limite do mês nas categorias que quiser. Vazio fica sem teto.", "Toque em Salvar. A mesma tela mostra quanto resta."],
     passos: [
-      toque(".ini [data-tetos]", "Toque aqui para definir um limite por categoria.", () => $("tt").open),
+      ...irPara("lanc", "Lançamentos"),
+      toque(".tela [data-tetos]", "Toque aqui para definir um limite por categoria.", () => $("tt").open),
       escreva('[data-teto="1"]', "Digite um limite para Comer fora, por exemplo 400.", () => num(q('[data-teto="1"]').value) > 0),
       toque("#ttForm .cheio", "Toque em Salvar.", () => !$("tt").open),
       veja(".teto", "Pronto: quanto resta e quanto já foi. Só contam compras à vista; parcelas e contas fixas ficam fora.")] },
@@ -101,6 +103,7 @@ const PARTES = [
       veja('[data-troca="f-net"]', "Trocou. Cada toque passa para o próximo: Meu, Nosso, da outra pessoa.")] }
 ];
 const DUVIDAS = [
+  ["Marquei como pago e a sobra não mudou", "Está certo. A sobra já desconta todas as contas do mês, pagas ou não. Marcar só mostra o que ainda falta pagar."],
   ["Apareceu Falta preencher valor", "É uma conta ou renda que muda todo mês. Toque em Ver, depois na linha, e digite o valor deste mês."],
   ["Apareceu lançamento repetido", "Toque em Ver. Se for a mesma compra, apague um dos dois. Se forem compras diferentes, toque em Manter os dois."],
   ["Onde ficam os meus dados", "No aparelho e no seu Google Drive. Se no Início aparecer Entrar no Google para guardar, toque ali e entre."],

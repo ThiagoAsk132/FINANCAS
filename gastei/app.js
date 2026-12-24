@@ -64,23 +64,25 @@ const outra = () => pessoas().find(p => p.id !== eu());
 const dono = r => r.de === "nos" || r.de === "p-2" ? r.de : "p-1";
 const nomeDono = d => d === "nos" ? "Nosso" : d === eu() ? "Meu" : reg[d].nome;
 const selo = r => { const d = dono(r); return `<span class="dono ${d === "nos" ? "nos" : d === eu() ? "" : "outra"}">${esc(nomeDono(d))}</span>`; };
-const renda = p => soma(valendo().filter(f => f.lado === "entra" && dono(f) === p));
-// Parte de cada um no que é dos dois, conforme a renda. Sem renda nenhuma, metade.
-function cota(p) { const a = renda("p-1"), b = renda("p-2"); return a + b ? (p === "p-1" ? a : b) / (a + b) : 0.5; }
-function resumo() {
-  // Dinheiro de verdade: Pix, débito e boleto saem no mês; o crédito sai no mês seguinte, quando a fatura é paga.
-  const m = hoje().slice(0, 7), fx = valendo(), gs = vivos("gasto"), cred = g => g.forma === "credito";
-  const cartao = (q, x) => soma(valendo(x).filter(f => f.lado === "sai" && f.cartao && q(f))) + gs.filter(g => cred(g) && q(g)).reduce((s, g) => s + noMes(g, x), 0);
-  const total = q => soma(fx.filter(f => f.lado === "sai" && !f.cartao && q(f))) + gs.filter(g => !cred(g) && q(g)).reduce((s, g) => s + noMes(g, m), 0) + cartao(q, mesMais(m, -1));
-  const entra = soma(fx.filter(f => f.lado === "entra")), geral = { entra, sobra: entra - total(() => true), fatura: cartao(() => true, m) };
-  if (!eu()) return geral;
-  // com a separação ligada: o total dos dois e a sobra de cada um (as duas somam o total)
-  const n = total(r => dono(r) === "nos") - renda("nos"), p1 = Math.round(n * cota("p-1"));
-  const cada = pessoas().map(p => ({ nome: p.nome, sobra: renda(p.id) - total(r => dono(r) === p.id) - (p.id === "p-1" ? p1 : n - p1) }));
-  // se falta para um, o que o outro pode gastar é só o dinheiro que existe de verdade
-  cada.forEach((p, i) => { const o = cada[1 - i]; p.cobre = o.nome; p.livre = o.sobra < 0 ? Math.max(0, Math.min(p.sobra, geral.sobra)) : p.sobra; });
-  return { ...geral, cada };
+const renda = (p, m) => soma(valendo(m).filter(f => f.lado === "entra" && dono(f) === p));
+// Parte de cada um no que é dos dois, conforme a renda do mês. Sem renda nenhuma, metade.
+function cota(p, m) { const a = renda("p-1", m), b = renda("p-2", m); return a + b ? (p === "p-1" ? a : b) / (a + b) : 0.5; }
+// O mês inteiro, linha por linha: renda, o que já foi pago e o que falta pagar. p = uma pessoa (com a parte dela no Nosso) ou "" para os dois.
+// Dinheiro de verdade: Pix, débito e boleto saem no mês; o crédito sai no mês seguinte, quando a fatura é paga.
+// "Pago" é um registro à parte (pago-<mês>-<conta ou fat-cartão>): só muda a linha de lugar, nunca vira gasto nem muda a sobra.
+const idPago = (m, ref) => `pago-${m}-${ref}`;
+const foiPago = (m, ref) => { const r = reg[idPago(m, ref)]; return !!r && !r.del; };
+function doMes(m, p = "") {
+  const c = cota("p-1", m), minha = i => { const d = dono(i.r), a = Math.round(i.valor * c); return !p || d === p ? i.valor : d !== "nos" ? 0 : p === "p-1" ? a : i.valor - a; };
+  const junta = l => l.reduce((s, i) => s + minha(i), 0);
+  const linhas = aPagar(m).flatMap(g => g.fatura ? [{ ref: "fat-" + g.id, nome: g.nome, info: "cartão", fatura: true, valor: junta(g.itens), pago: foiPago(m, "fat-" + g.id) }]
+    : g.compras ? [{ nome: g.nome, info: g.itens.length === 1 ? "1 compra" : g.itens.length + " compras", compras: true, valor: junta(g.itens), pago: true }]
+    : g.itens.map(i => ({ ref: i.r.id, nome: i.nome, info: [i.info, p && dono(i.r) === "nos" ? "parte no Nosso" : ""].filter(Boolean).join(" · "), meta: ehMeta(i.r), valor: minha(i), pago: ehMeta(i.r) ? !!i.r.feito : foiPago(m, i.r.id) }))
+  ).filter(l => l.valor).sort((a, b) => b.valor - a.valor);
+  const entra = junta(valendo(m).filter(f => f.lado === "entra").map(f => ({ r: f, valor: f.valor }))), pago = soma(linhas.filter(l => l.pago)), falta = soma(linhas.filter(l => !l.pago));
+  return { m, entra, linhas, pago, falta, sobra: entra - pago - falta };
 }
+const resumo = () => doMes(hoje().slice(0, 7));
 
 // Próximos meses: o que já está comprometido em cada um e quanto fica livre depois de reservar o dia a dia (mercado, comer fora, transporte).
 // Renda que muda todo mês não conta: ela ainda não é certa.
@@ -106,10 +108,10 @@ function aPagar(m) {
   const por = (id, i) => (cartoes[id] = cartoes[id] || []).push(i);
   for (const f of sai(ant)) if (f.cartao) por(f.cartao, conta(f));
   for (const g of vivos("gasto")) if (g.forma === "credito" && noMes(g, ant)) por(g.cartao || "", compra(g, ant));
-  const grupo = (nome, l, fatura) => ({ nome, itens: l.sort((a, b) => b.valor - a.valor), total: soma(l), fatura });
+  const grupo = (nome, l, mais) => ({ nome, itens: l.sort((a, b) => b.valor - a.valor), total: soma(l), ...mais });
   return [grupo("Contas", sai(m).filter(f => !f.cartao).map(conta)),
-    ...Object.entries(cartoes).map(([id, l]) => grupo("Fatura " + (reg[id] ? reg[id].nome : "do cartão"), l, true)).sort((a, b) => b.total - a.total),
-    grupo("Pix e débito já marcados", vivos("gasto").filter(g => g.forma !== "credito" && noMes(g, m)).map(g => compra(g, m)))].filter(g => g.itens.length);
+    ...Object.entries(cartoes).map(([id, l]) => grupo("Fatura " + (reg[id] ? reg[id].nome : "do cartão"), l, { fatura: true, id: id || "sem" })).sort((a, b) => b.total - a.total),
+    grupo("Compras no Pix e débito", vivos("gasto").filter(g => g.forma !== "credito" && noMes(g, m)).map(g => compra(g, m)), { compras: true })].filter(g => g.itens.length);
 }
 // Compra no crédito feita hoje: a 1ª parcela cai no mês que vem. Cabe sem apertar = a parcela usa no máximo metade do que fica livre em cada mês.
 function simular(v) {
@@ -163,13 +165,6 @@ function comLista() {
   for (const r of [...l, ...ligar(chegou.lista, troca), ...metasDaLista(chegou.lista)]) o[r.id] = { ...r, upd: Math.max(upd, ((o[r.id] && o[r.id].upd) || 0) + 1) };
   o["lote-" + chegou.id] = { id: "lote-" + chegou.id, tipo: "lote", upd };
   return o;
-}
-// Quanto dá por dia até o fim do mês, contando hoje, em reais inteiros (para baixo).
-function porDia(sobra, curto) {
-  const d = new Date(), fim = new Date(d.getFullYear(), d.getMonth() + 1, 0).getDate(), dias = fim - d.getDate() + 1;
-  const v = "R$ " + Math.floor(sobra / dias / 100).toLocaleString("pt-BR");
-  if (curto) return dias === 1 ? v + " para hoje" : v + " por dia";
-  return dias === 1 ? `Dá ${v} para hoje, último dia do mês` : `Dá ${v} por dia até o dia ${fim}`;
 }
 // ---------- lançamentos repetidos ----------
 const doBanco = r => /^g-(lt\d|x)/.test(r.id);   // veio de extrato ou fatura; o resto foi lançado à mão
@@ -287,7 +282,7 @@ async function abrirExtrato(arqs) {
   tela = "extrato"; menu = false; $("app").scrollTop = 0; render();
 }
 // ---------- só visual ----------
-let metaE = null, quem = 0, bar = 0, menu = false, salvou = 0, abriuEm = 0;   // nada disso é gravado
+let metaE = null, quem = 0, mesAb = null, verPagos = false, pagou = null, menu = false, salvou = 0, abriuEm = 0;   // nada disso é gravado
 const I = {
   guardar: '<path d="M4 5h16v4H4zM5.5 9v9a2 2 0 0 0 2 2h9a2 2 0 0 0 2-2V9M12 12v5M9.5 14.5h5"/>',
   ajuda: '<circle cx="12" cy="12" r="9"/><path d="M9.5 9.5a2.5 2.5 0 1 1 3.5 2.3c-.7.3-1 .8-1 1.7M12 16.8v.1"/>',
@@ -318,23 +313,21 @@ function abrirMenu(v) {
   const f = document.querySelector(v ? "#menu [aria-current], #menu button" : ".tri");
   if (f) setTimeout(() => f.focus({ preventScroll: true }), v ? 60 : 0);
 }
+function avisoPago() { pagou = null; const f = document.querySelector(".pgo"); if (f) f.remove(); }   // o Desfazer do "pago" some sozinho
 function refocar(sel) { const f = document.querySelector(sel); if (f) f.focus({ preventScroll: true }); }
-function anel(rotulo, valor, neg, dia) {
-  const d = new Date(), fim = new Date(d.getFullYear(), d.getMonth() + 1, 0).getDate(), dias = fim - d.getDate() + 1, L = 2 * Math.PI * 45, v = R(Math.abs(valor));
-  return `<div class="anel"><svg viewBox="0 0 100 100" aria-hidden="true"><circle cx="50" cy="50" r="45" stroke="var(--ca)"/><circle cx="50" cy="50" r="45" stroke="var(${neg ? "--ne" : "--ac"})" stroke-dasharray="${L * dias / fim} ${L}"/></svg>
-    <div><span>${rotulo}</span><strong class="${neg ? "falta" : ""}" style="--n:${v.length}">${v}</strong>${dia ? `<span>${dia}</span>` : ""}<span>${d.getDate() === fim ? "último dia" : dias === 1 ? "falta 1 dia" : `faltam ${dias} dias`}</span></div></div>`;
-}
-function grafico() {
-  const l = [...Array(6)].map((_, i) => futuro(i + 1)), x = l[bar], max = Math.max(1, ...l.map(f => Math.abs(f.livre))), neg = x.livre < 0;
-  return `<div class="cx"><p class="m">${neg ? "Falta" : "Livre"} em ${nomeMes(x.m)}</p><strong class="v ${neg ? "falta" : ""}">${R(Math.abs(x.livre))}</strong><p class="m">já tem ${R(x.ja)}</p>
-    <div class="bars">${l.map((f, i) => `<button data-bar="${i}" aria-pressed="${i === bar}" aria-label="${nomeMes(f.m)}: ${f.livre < 0 ? "falta" : "livre"} ${R(Math.abs(f.livre))}"><span><i class="${f.livre < 0 ? "neg" : ""}" style="height:${Math.abs(f.livre) / max * 100}%"></i></span>${nomeMes(f.m).slice(0, 3)}</button>`).join("")}</div><button class="link esq" data-pagar="${x.m}">O que pagar em ${nomeMes(x.m)}</button></div>`;
-}
-function maiores() {
-  const l = naTela().filter(f => f.lado === "sai").sort((a, b) => b.valor - a.valor).slice(0, 4);
-  return !l.length ? "" : `<div class="cx"><h2>Saídas</h2>` + l.map(f => {
-    const c = f.cartao && reg[f.cartao] && !reg[f.cartao].del ? reg[f.cartao] : null;
-    return `<div class="li">${f.cartao ? bola("cartoes", CORES[2]) : bola("Casa", CORES[3])}<div>${esc(f.nome)}<small>${c ? "no cartão " + esc(c.nome) : "conta fixa"}${obs(f) ? ", " + obs(f) : ""}</small></div><b>${velho(f) ? "Preencher" : R(f.valor)}</b></div>`;
-  }).join("") + `<button class="link esq" data-ir="sai">Ver todas</button></div>`;
+const MESES_INICIO = 4;   // este mês e os 3 seguintes; o resto fica em Próximos meses
+function cxMes(x, agora) {
+  const ab = (mesAb === null ? hoje().slice(0, 7) : mesAb) === x.m, neg = x.sobra < 0, l = x.linhas.filter(i => !i.pago), pg = x.linhas.filter(i => i.pago);
+  const leg = (c, t, v, k = "") => `<span class="leg ${k}"><span style="color:var(${c})">${t}</span><b>${R(v)}</b></span>`;
+  const corpo = i => `<span class="t">${esc(i.nome)}${i.info ? `<small>${esc(i.info)}</small>` : ""}</span><b>${R(i.valor)}</b>`;
+  const linha = i => !agora ? `<div class="li">${corpo(i)}</div>` : i.compras ? `<button class="li" data-ir="lanc"><span class="o ok">✓</span>${corpo(i)}</button>`
+    : `<button class="li" ${i.meta ? `data-meta="${esc(i.ref)}"` : `data-pago="${esc(i.ref)}"`} aria-label="${esc(i.nome)}, ${R(i.valor)}, ${i.pago ? "já paguei. Tocar para desmarcar" : "falta pagar. Tocar para marcar como pago"}"><span class="o ${i.pago ? "ok" : ""}">${i.pago ? "✓" : ""}</span>${corpo(i)}</button>`;
+  return `<div class="cx mm ${agora ? "agora" : ""}"><button class="mt" data-abmes="${x.m}" aria-expanded="${ab}"><span class="mn"><span>${nomeMes(x.m)}${x.m.slice(0, 4) === hoje().slice(0, 4) ? "" : " de " + x.m.slice(0, 4)}${agora ? " (agora)" : ""}</span><i>${ab ? "–" : "+"}</i></span>
+    <span class="bar" aria-hidden="true">${[["--pg", x.pago], ["--fa", x.falta], ["--ac", x.sobra]].map(([c, v]) => v > 0 ? `<i style="flex:${v} 1 0;background:var(${c})"></i>` : "").join("")}</span>
+    ${leg("--tx", "Renda", x.entra)}${agora ? leg("--pg", "Já paguei", x.pago) : ""}${leg("--fa", agora ? "Falta pagar" : "Vou pagar", x.falta)}${leg(neg ? "--ne" : "--ac", neg ? "Vai faltar" : "Sobra", Math.abs(x.sobra), neg ? "sob neg" : "sob")}</button>` +
+    (!ab ? "" : `<div class="mc">${l.map(linha).join("") || `<p class="m">${agora ? "Tudo pago neste mês." : "Nada marcado para este mês ainda."}</p>`}
+      ${agora && pg.length ? `<button class="link esq" data-verpagos aria-expanded="${verPagos}">${verPagos ? "Esconder o que já paguei" : `Ver o que já paguei (${pg.length})`}</button>${verPagos ? pg.map(linha).join("") : ""}` : ""}
+      ${x.linhas.some(i => i.fatura) ? `<button class="link esq" data-pagar="${x.m}">Ver as compras da fatura</button>` : ""}</div>`) + "</div>";
 }
 function inicio() {
   const r = resumo(), u = reg[loc.ler("ultimo", "")], nr = repetidos().length;
@@ -346,13 +339,14 @@ function inicio() {
   const pe = `${u && !u.del ? `<div class="ult"><span>${esc(u.cat)} ${R(u.valor)}${u.parc > 1 ? ` em ${u.parc}×` : ""}${nomePag(u) ? " · " + esc(nomePag(u)) : ""}</span><button class="link" data-desfazer>Desfazer</button></div>` : ""}
     ${g ? `<div class="m drive">${g}</div>` : `<button class="link drive" data-entrar>Entrar no Google para guardar</button>`}`;
   if (!r.entra) return `<div class="tela centro">${tri()}${avisos}${convite}<div class="meio m">Para começar, diga quanto entra por mês</div><button class="cheio" data-ir="entra">Começar</button>${pe}</div>`;
-  const p = r.cada && r.cada[quem - 1];
-  const circulo = !p ? anel((r.sobra < 0 ? "Vai faltar" : "Vai sobrar") + " em " + MESES[new Date().getMonth()], r.sobra, r.sobra < 0, r.sobra >= 0 ? porDia(r.sobra, true) : "")
-    : p.sobra < 0 ? anel(`${esc(p.nome)}, falta`, p.sobra, true, "") : anel(`${esc(p.nome)} pode gastar`, p.livre, false, porDia(p.livre, true));
-  const botoes = !r.cada ? "" : `<div class="pts" role="group" aria-label="De quem">${["Os dois", ...r.cada.map(x => x.nome)].map((n, i) => `<button data-quem="${i}" aria-pressed="${i === (p ? quem : 0)}" class="${i && r.cada[i - 1].sobra < 0 ? "falta" : ""}">${esc(n)}</button>`).join("")}</div>`;
-  return `<div class="tela ini">${tri()}${avisos}${convite}<div class="colunas"><div class="col">${circulo}${botoes}${p && p.sobra >= 0 && p.livre < p.sobra ? `<p class="m cobre">já cobrindo a falta de ${esc(p.cobre)}</p>` : ""}
-    ${r.fatura ? `<div class="cx"><p class="m">Cartão para pagar em ${nomeMes(mesMais(hoje().slice(0, 7), 1))}</p><strong class="v">${R(r.fatura)}</strong></div>` : ""}${cxTetos()}${pe}</div>
-    <div class="col">${grafico()}${maiores()}</div></div></div>`;
+  const ps = eu() ? pessoas() : [], p = ps[quem - 1], o = p && ps[2 - quem], mes = hoje().slice(0, 7), l = [...Array(MESES_INICIO)].map((_, i) => doMes(mesMais(mes, i), p ? p.id : ""));
+  const falta = ps.map(x => doMes(mes, x.id).sobra), muda = vivos("fixo").some(f => f.lado === "entra" && f.varia);
+  const botoes = !ps.length ? "" : `<div class="pts" role="group" aria-label="De quem">${["Os dois", ...ps.map(x => x.nome)].map((n, i) => `<button data-quem="${i}" aria-pressed="${i === (p ? quem : 0)}" class="${i && falta[i - 1] < 0 ? "falta" : ""}">${esc(n)}</button>`).join("")}</div>`;
+  const feito = pagou && reg[pagou.id] && !reg[pagou.id].del ? `<div class="pgo" role="status"><span>${esc(pagou.nome)}: pago</span><button class="link" data-despago>Desfazer</button></div>` : "";
+  return `<div class="tela ini">${tri()}${avisos}${convite}${botoes}${o && l[0].sobra > 0 && falta[2 - quem] < 0 ? `<p class="m cobre">Cuidado: vai faltar ${R(-falta[2 - quem])} para ${esc(o.nome)} neste mês.</p>` : ""}
+    ${l.map((x, i) => cxMes(x, !i)).join("")}
+    <p class="m">Nos próximos meses, a sobra é antes do mercado e do dia a dia.${muda ? " Renda que muda todo mês ainda não entra neles." : ""}</p>
+    <button class="link esq" data-ir="futuro">Ver mais meses</button>${pe}${feito}</div>`;
 }
 function telaGuardar() {
   const l = metas(), m = hoje().slice(0, 7), nome = f => nomeMes(f.mes) + (f.mes.slice(0, 4) === m.slice(0, 4) ? "" : " de " + f.mes.slice(0, 4));
@@ -395,13 +389,13 @@ function telaLanc() {
     ${Object.entries(porDia).map(([d, x]) => `<div class="cx dia"><div class="m">${d === hoje() ? "Hoje, " : ""}${dm(d)}</div>${x.map(g => linhaG(g, m)).join("")}</div>`).join("")}
     ${velhas.length ? `<div class="cx dia"><div class="m">Parcelas de compras antigas, ${R(sm(velhas))}</div>${velhas.map(g => linhaG(g, m)).join("")}</div>` : ""}
     ${l.length ? "" : `<div class="cx m">Nada lançado ${catL ? "em " + catL + " " : ""}neste mês.</div>`}
-    <button class="link esq" data-tetos>Teto de gasto por categoria</button></div>`;
+    ${m === hoje().slice(0, 7) ? cxTetos() : ""}</div>`;
 }
 function telaPagar() {
   const k = numMes(mesP) - numMes(hoje().slice(0, 7)), x = futuro(k), l = aPagar(mesP);
   const item = i => `<div class="li"><div>${esc(i.nome)}<small>${[i.info, eu() ? nomeDono(dono(i.r)) : ""].filter(Boolean).map(esc).join(" · ")}</small></div><b>${R(i.valor)}</b></div>`;
   return `<div class="tela">${tri()}<button class="link topo" data-ir="${voltaP}">‹ Voltar</button>
-    <div class="mesn"><button data-mesp="-1" aria-label="Mês anterior" ${k <= 1 ? "disabled" : ""}>${svg("volta")}</button><div><span class="m">O que pagar em</span><h2>${nomeMes(mesP)}${mesP.slice(0, 4) === hoje().slice(0, 4) ? "" : " de " + mesP.slice(0, 4)}</h2><strong class="v">${R(x.ja)}</strong></div><button class="ir" data-mesp="1" aria-label="Próximo mês" ${k >= 12 ? "disabled" : ""}>${svg("volta")}</button></div>
+    <div class="mesn"><button data-mesp="-1" aria-label="Mês anterior" ${k <= 0 ? "disabled" : ""}>${svg("volta")}</button><div><span class="m">${k ? "O que pagar em" : "Tudo que sai em"}</span><h2>${nomeMes(mesP)}${mesP.slice(0, 4) === hoje().slice(0, 4) ? "" : " de " + mesP.slice(0, 4)}</h2><strong class="v">${R(x.ja)}</strong></div><button class="ir" data-mesp="1" aria-label="Próximo mês" ${k >= 12 ? "disabled" : ""}>${svg("volta")}</button></div>
     ${l.map(g => g.fatura ? `<details class="cx dia"><summary class="fat"><span>${esc(g.nome)}<small>${g.itens.length === 1 ? "1 item" : g.itens.length + " itens"}, toque para ver</small></span><b>${R(g.total)}</b></summary>${g.itens.map(item).join("")}</details>`
       : `<div class="cx dia"><div class="fat"><span>${esc(g.nome)}</span><b>${R(g.total)}</b></div>${g.itens.map(item).join("")}</div>`).join("") || `<div class="cx m">Nada marcado para este mês ainda.</div>`}
     <div class="m">Só o que já está lançado. Compra nova no crédito aumenta a fatura do mês seguinte.</div></div>`;
@@ -464,7 +458,7 @@ function render() {
     return;
   }
   const lanca = tela === "gastei";
-  const base = lanca || tela === "lista" && !chegou || tela === "extrato" && !ext || tela === "pagar" && !(mesP > hoje().slice(0, 7)) || tela === "separar" && !eu() ? "inicio" : tela;
+  const base = lanca || tela === "lista" && !chegou || tela === "extrato" && !ext || tela === "pagar" && !(mesP >= hoje().slice(0, 7)) || tela === "separar" && !eu() ? "inicio" : tela;
   const fab = !lanca && base !== "ajuda" && TELAS.some(t => t[0] === base) && !!resumo().entra;
   $("menu").hidden = false; pintaMenu(base);
   if (base === "inicio") {
@@ -595,7 +589,16 @@ $("raiz").addEventListener("click", e => {
   else if ("fechamenu" in d) abrirMenu(false);
   else if ("encolher" in d) { loc.gravar("enc", !loc.ler("enc", false)); pintaMenu(tela); refocar("[data-encolher]"); }
   else if (d.quem) { quem = Number(d.quem); render(); refocar(`[data-quem="${quem}"]`); }
-  else if (d.bar) { bar = Number(d.bar); render(); refocar(`[data-bar="${bar}"]`); }
+  else if (d.abmes) { mesAb = b.getAttribute("aria-expanded") === "true" ? "" : d.abmes; render(); refocar(`[data-abmes="${d.abmes}"]`); }
+  else if ("verpagos" in d) { verPagos = !verPagos; render(); refocar("[data-verpagos]"); }
+  else if (d.pago) {
+    const m = hoje().slice(0, 7), id = idPago(m, d.pago), era = foiPago(m, d.pago), l = doMes(m).linhas.find(i => i.ref === d.pago);
+    gravar({ id, tipo: "pago", mes: m, ref: d.pago, data: hoje(), del: era });
+    clearTimeout(avisoPago.t); pagou = era || !l ? null : { id, nome: l.nome };
+    if (pagou) avisoPago.t = setTimeout(avisoPago, 8000);
+    render(); refocar(`[data-abmes="${m}"]`);
+  }
+  else if ("despago" in d) { if (pagou && reg[pagou.id]) gravar({ ...reg[pagou.id], del: true }); avisoPago(); render(); }
   else if (d.abrir) { if (document.activeElement) document.activeElement.blur(); aberto = aberto === d.abrir ? "" : d.abrir; render(); if (tela === "ajuda") refocar(`[data-abrir="${d.abrir}"]`); }
   else if (d.sou) { loc.gravar("eu", d.sou); tela = "inicio"; de = ""; render(); }
   else if (d.de) { de = d.de; render(); }
@@ -618,7 +621,7 @@ $("raiz").addEventListener("click", e => {
   else if (d.mantem) { gravar({ id: idPar(d.mantem, d.com), tipo: "par", a: d.mantem, b: d.com }); render(); }
   else if ("voltar" in d) { if (reg[apagado]) gravar({ ...reg[apagado], del: false }); apagado = null; render(); }
   else if ("gravax" in d) { if (b.disabled) return; const n = gravarExtrato(); if (n < 0) return; ext = null; tela = repetidos().length ? "repetidos" : "lanc"; $("app").scrollTop = 0; render(); }
-  else if (d.ir) { if (d.ir === "separar") ladoDe = tela === "entra" ? "entra" : "sai"; if (d.ir === "lanc" && tela !== "repetidos") mesL = catL = ""; ext = null; apagado = null; menu = false; tela = d.ir; de = ""; $("app").scrollTop = 0; aberto = ""; dig = ""; parc = 1; render(); }
+  else if (d.ir) { if (d.ir === "separar") ladoDe = tela === "entra" ? "entra" : "sai"; if (d.ir === "lanc" && tela !== "repetidos") mesL = catL = ""; ext = null; apagado = null; pagou = null; menu = false; tela = d.ir; de = ""; $("app").scrollTop = 0; aberto = ""; dig = ""; parc = 1; render(); }
   else if (d.tecla) tecla(d.tecla);
   else if ("colocar" in d) {
     reg = comLista(); chegou = null; tela = "inicio";
