@@ -5,6 +5,7 @@ const $ = id => document.getElementById(id);
 const CATS = ["Mercado", "Comer fora", "Transporte", "Casa", "Outros"];
 const MESES = ["janeiro", "fevereiro", "março", "abril", "maio", "junho", "julho", "agosto", "setembro", "outubro", "novembro", "dezembro"];
 let reg = loc.ler("reg", {}), tela = "inicio", dig = "", parc = 1, estado = "", edit = null, aberto = "", chegou = null, de = "";
+let ladoDe = "sai";   // de qual tela (entra ou sai) veio "De quem é cada um"
 let mesL = "", catL = "", ext = null, apagado = null, gx = null;   // Lançamentos: mês e categoria à mostra; extrato em conferência; último apagado; gasto em edição
 let sim = "";   // valor digitado na simulação de compra
 let pag = loc.ler("pag", { forma: "pix" });   // última forma de pagamento usada neste aparelho
@@ -213,7 +214,7 @@ function conferir(x) {
     const f = valendo(l.data.slice(0, 7)).filter(f => f.lado === "sai").sort((a, b) => (b.valor === l.valor) - (a.valor === l.valor)).find(f => f.valor === l.valor || parecidos(l.desc, semNomes(f.nome, pessoasN)));
     const entre = l.forma === "pix" && !l.boleto && pessoasN.some(n => { const q = semAcento(n).split(" ")[0]; return semAcento(l.desc).split(" ").some(p => p === q || q.length > 3 && p.startsWith(q)); });
     if (entre) dup(l, "parece Pix entre vocês" + (f && f.valor === l.valor ? ", ou " + f.nome : ""));
-    else if (f) dup(l, "parece " + f.nome + ", que já está em Todo mês", f);
+    else if (f) dup(l, "parece " + f.nome + ", que já está em Saídas", f);
     else if (l.boleto && nCart.some(c => parecidos(l.desc, semNomes(c.nome, pessoasN)))) dup(l, "parece a fatura de um cartão");
   }
   for (const l of r) if (l.iof && l.st !== "fora") { const p = l.fit && r.find(o => o !== l && !o.iof && o.fit === l.fit); if (p) { l.st = p.st === "entra" ? "" : p.st; l.por = p.por; l.trava = p.trava; l.par = p.par; } }
@@ -262,18 +263,18 @@ async function abrirExtrato(arqs) {
 // ---------- só visual ----------
 let quem = 0, bar = 0, menu = false, salvou = 0, abriuEm = 0;   // nada disso é gravado
 const I = {
-  lanc: '<path d="M9 6h11M9 12h11M9 18h11"/><circle cx="4.5" cy="6" r="1"/><circle cx="4.5" cy="12" r="1"/><circle cx="4.5" cy="18" r="1"/>', inicio: '<path d="M3 11 12 4l9 7v9h-6v-6H9v6H3z"/>', mes: '<path d="M4 9h13l-3-4M20 15H7l3 4"/>', cartoes: '<rect x="3" y="5" width="18" height="14" rx="3"/><path d="M3 10h18"/>', futuro: '<rect x="4" y="5" width="16" height="15" rx="3"/><path d="M4 10h16M8 3v4M16 3v4"/>', tri: '<path d="M4 7h16M4 12h16M4 17h16"/>', volta: '<path d="M14 6l-6 6 6 6"/>',
+  lanc: '<path d="M9 6h11M9 12h11M9 18h11"/><circle cx="4.5" cy="6" r="1"/><circle cx="4.5" cy="12" r="1"/><circle cx="4.5" cy="18" r="1"/>', inicio: '<path d="M3 11 12 4l9 7v9h-6v-6H9v6H3z"/>', entra: '<path d="M12 4v11M7 10.5l5 5 5-5M5 20h14"/>', sai: '<path d="M12 16V5M7 9.5l5-5 5 5M5 20h14"/>', cartoes: '<rect x="3" y="5" width="18" height="14" rx="3"/><path d="M3 10h18"/>', futuro: '<rect x="4" y="5" width="16" height="15" rx="3"/><path d="M4 10h16M8 3v4M16 3v4"/>', tri: '<path d="M4 7h16M4 12h16M4 17h16"/>', volta: '<path d="M14 6l-6 6 6 6"/>',
   Mercado: '<path d="M3 4h3l2 11h10l2-8H7"/><circle cx="9" cy="19" r="1.3"/><circle cx="17" cy="19" r="1.3"/>', "Comer fora": '<path d="M7 3v18M4 3v5a3 3 0 0 0 6 0V3M17 21V3c-3 2-3 8 0 10"/>', Transporte: '<path d="M4 16v-4l2-6h12l2 6v4zM4 12h16"/><circle cx="8" cy="17" r="1.6"/><circle cx="16" cy="17" r="1.6"/>', Casa: '<path d="M3 11 12 4l9 7v9H3z"/>', Outros: '<circle cx="5" cy="12" r="1"/><circle cx="12" cy="12" r="1"/><circle cx="19" cy="12" r="1"/>'
 };
 const CORES = ["#7fd1ff", "#ffc46b", "#c5b0ff", "#ff9f9f", "#b7c6da"];
 const svg = k => `<svg viewBox="0 0 24 24" aria-hidden="true">${I[k]}</svg>`;
 const bola = (k, cor) => `<span class="bola" style="--k:${cor}">${svg(k)}</span>`;
-const TELAS = [["inicio", "Início"], ["lanc", "Lançamentos"], ["mes", "Todo mês"], ["cartoes", "Cartões"], ["futuro", "Próximos meses"]];
+const TELAS = [["inicio", "Início"], ["lanc", "Lançamentos"], ["entra", "Entradas"], ["sai", "Saídas"], ["cartoes", "Cartões"], ["futuro", "Próximos meses"]];
 const tri = () => `<button class="tri" data-menu aria-label="Abrir menu" aria-controls="menu" aria-expanded="${menu}">${svg("tri")}Gastei</button>`;
 function pintaMenu(atual) {
   const enc = loc.ler("enc", false);
   $("raiz").classList.toggle("enc", enc);
-  $("menu").innerHTML = `<strong>Gastei</strong>` + TELAS.map(([t, n]) => `<button data-ir="${t}" aria-label="${n}" title="${n}" ${({ separar: "mes", repetidos: "lanc", extrato: "lanc" }[atual] || atual) === t ? 'aria-current="page"' : ""}>${svg(t)}<span>${n}</span></button>`).join("") +
+  $("menu").innerHTML = `<strong>Gastei</strong>` + TELAS.map(([t, n]) => `<button data-ir="${t}" aria-label="${n}" title="${n}" ${({ separar: ladoDe, repetidos: "lanc", extrato: "lanc" }[atual] || atual) === t ? 'aria-current="page"' : ""}>${svg(t)}<span>${n}</span></button>`).join("") +
     `<button class="rec" data-encolher aria-label="${enc ? "Abrir menu" : "Encolher menu"}" title="${enc ? "Abrir menu" : "Encolher menu"}">${svg(enc ? "tri" : "volta")}<span>Encolher menu</span></button>`;
 }
 // Menu aberto (celular) e folha deixam o fundo sem foco.
@@ -302,20 +303,20 @@ function grafico() {
 }
 function maiores() {
   const l = naTela().filter(f => f.lado === "sai").sort((a, b) => b.valor - a.valor).slice(0, 4);
-  return !l.length ? "" : `<div class="cx"><h2>Todo mês</h2>` + l.map(f => {
+  return !l.length ? "" : `<div class="cx"><h2>Saídas</h2>` + l.map(f => {
     const c = f.cartao && reg[f.cartao] && !reg[f.cartao].del ? reg[f.cartao] : null;
     return `<div class="li">${f.cartao ? bola("cartoes", CORES[2]) : bola("Casa", CORES[3])}<div>${esc(f.nome)}<small>${c ? "no cartão " + esc(c.nome) : "conta fixa"}${obs(f) ? ", " + obs(f) : ""}</small></div><b>${velho(f) ? "Preencher" : R(f.valor)}</b></div>`;
-  }).join("") + `<button class="link esq" data-ir="mes">Ver todas</button></div>`;
+  }).join("") + `<button class="link esq" data-ir="sai">Ver todas</button></div>`;
 }
 function inicio() {
   const r = resumo(), u = reg[loc.ler("ultimo", "")], nr = repetidos().length;
   const g = DEMO ? "Demonstração" : { ok: "Guardado no Google Drive", indo: "Guardando…", erro: "Não consegui guardar no Drive. Está salvo neste aparelho" }[estado];
-  const avisos = (naTela().some(velho) ? `<button class="pag" data-ir="mes"><span>Falta preencher valor de ${MESES[new Date().getMonth()]}</span><b>Ver</b></button>` : "") +
+  const avisos = (naTela().some(velho) ? `<button class="pag" data-ir="${naTela().some(f => velho(f) && f.lado === "entra") ? "entra" : "sai"}"><span>Falta preencher valor de ${MESES[new Date().getMonth()]}</span><b>Ver</b></button>` : "") +
     (nr ? `<button class="pag alerta" data-ir="repetidos"><span>${nr === 1 ? "1 lançamento parece repetido" : nr + " lançamentos parecem repetidos"}</span><b>Ver</b></button>` : "") +
     (chegou ? `<button class="pag" data-ir="lista"><span>Chegou uma lista de lançamentos</span><b>Ver</b></button>` : "");
   const pe = `${u && !u.del ? `<div class="ult"><span>${esc(u.cat)} ${R(u.valor)}${u.parc > 1 ? ` em ${u.parc}×` : ""}${nomePag(u) ? " · " + esc(nomePag(u)) : ""}</span><button class="link" data-desfazer>Desfazer</button></div>` : ""}
     ${g ? `<div class="m drive">${g}</div>` : `<button class="link drive" data-entrar>Entrar no Google para guardar</button>`}`;
-  if (!r.entra) return `<div class="tela centro">${tri()}${avisos}<div class="meio m">Para começar, diga quanto entra por mês</div><button class="cheio" data-ir="mes">Começar</button>${pe}</div>`;
+  if (!r.entra) return `<div class="tela centro">${tri()}${avisos}<div class="meio m">Para começar, diga quanto entra por mês</div><button class="cheio" data-ir="entra">Começar</button>${pe}</div>`;
   const p = r.cada && r.cada[quem - 1];
   const circulo = !p ? anel((r.sobra < 0 ? "Vai faltar" : "Vai sobrar") + " em " + MESES[new Date().getMonth()], r.sobra, r.sobra < 0, r.sobra >= 0 ? porDia(r.sobra, true) : "")
     : p.sobra < 0 ? anel(`${esc(p.nome)}, falta`, p.sobra, true, "") : anel(`${esc(p.nome)} pode gastar`, p.livre, false, porDia(p.livre, true));
@@ -423,7 +424,7 @@ function render() {
     a.innerHTML = `<div class="tela">${tri()}<button class="link topo" data-ir="inicio">‹ Voltar</button><h2>Lista para colocar no Gastei</h2>
       <div class="m">Hoje: ${S(antes)}<br>Com a lista: <strong>${S(depois)}</strong></div>
       <button class="cheio" data-colocar>Colocar no Gastei</button>` +
-      bloco("Vão aparecer também no cartão", lig, v) + bloco("Entra", l.filter(r => r.lado === "entra"), v) + bloco("Sai todo mês", l.filter(r => r.lado === "sai"), v) +
+      bloco("Vão aparecer também no cartão", lig, v) + bloco("Entradas", l.filter(r => r.lado === "entra"), v) + bloco("Saídas", l.filter(r => r.lado === "sai"), v) +
       bloco("Parcelas (valor por mês)", g.filter(r => r.parc), r => parcela(r.valor, r.parc, 1)) +
       bloco("Gastos deste mês", g.filter(r => !r.parc && r.data.slice(0, 7) === m), v) + bloco("Gastos de outros meses", g.filter(r => !r.parc && r.data.slice(0, 7) !== m), v) + "</div>";
   } else if (base === "lanc") {
@@ -448,9 +449,9 @@ function render() {
     const gs = vivos("gasto").filter(g => fim(g) >= m).sort((x, y) => y.data.localeCompare(x.data) || x.id.localeCompare(y.id));
     const bloco = (t, l, nome, val) => !l.length ? "" : `<div class="cx"><h2>${t}</h2>` + l.map(r => `<button class="lin" data-troca="${esc(r.id)}"><span>${esc(nome(r))} <i>${R(val(r))}</i></span>${selo(r)}</button>`).join("") + "</div>";
     const pc = Math.round(cota(eu()) * 100), falta = pessoas().filter(p => !renda(p.id));
-    a.innerHTML = `<div class="tela">${tri()}<button class="link topo" data-ir="mes">‹ Voltar</button><h2>De quem é cada um</h2>
+    a.innerHTML = `<div class="tela">${tri()}<button class="link topo" data-ir="${ladoDe}">‹ Voltar</button><h2>De quem é cada um</h2>
       <div class="m">Toque para trocar.<br>${falta.length ? `Falta cadastrar quanto entra para ${esc(falta.map(p => p.nome).join(" e "))}. Sem isso, a divisão do Nosso não está certa.` : `Nosso, conforme a renda: você paga ${pc}% e ${esc(outra().nome)} ${100 - pc}%.`}</div>` +
-      bloco("Entra", fx.filter(f => f.lado === "entra"), f => f.nome + (obs(f) ? ", " + obs(f) : ""), f => f.valor) + bloco("Sai todo mês", fx.filter(f => f.lado === "sai"), f => f.nome, f => f.valor) +
+      bloco("Entradas", fx.filter(f => f.lado === "entra"), f => f.nome + (obs(f) ? ", " + obs(f) : ""), f => f.valor) + bloco("Saídas", fx.filter(f => f.lado === "sai"), f => f.nome, f => f.valor) +
       bloco("Gastos", gs, g => g.data.slice(8) + "/" + g.data.slice(5, 7) + " " + (g.desc || g.cat) + (g.parc ? " " + g.parc + "×" : ""), g => parcela(g.valor, g.parc || 1, 0)) +
       `<button class="link esq" data-nomes>Mudar nomes</button><button class="link esq" data-sou="${outra().id}">Este celular é de ${esc(outra().nome)}</button></div>`;
   } else if (base === "futuro") {
@@ -464,11 +465,11 @@ function render() {
       <div class="m">Mercado, comer fora, transporte e outros.${muda.length ? ` Não conta renda que muda todo mês: ${esc(muda.join(", "))}.` : ""}</div>` +
       l.map(x => { const ab = aberto === x.m; return `<button class="lin" data-abrir="${x.m}" aria-expanded="${ab}"><span>${nomeMes(x.m)} <i>${ab ? "▴" : "▾"}<br>já tem ${R(x.ja)}</i></span><b class="${x.livre < 0 ? "falta" : ""}">${x.livre < 0 ? "falta " : "livre "}${R(Math.abs(x.livre))}</b></button>` + (!ab ? "" :
         `<div class="itens">${it("Contas de todo mês", x.contas)}${it("Contas no cartão", x.fcart)}${it("Compras à vista já feitas", x.vista)}${x.parcelas.map(p => it(`${esc(p.nome)} ${p.k}/${p.n}`, p.valor)).join("")}${it("Reserva do dia a dia", x.reserva)}</div>`); }).join("") + "</div></div>";
-  } else if (base === "mes") {
+  } else if (base === "entra" || base === "sai") {
     const lado = (l, t) => `<div class="cx"><h2>${t}</h2>` + naTela().filter(f => f.lado === l).map(f => `<button class="lin" data-fixo="${esc(f.id)}"><span>${esc(f.nome)}${obs(f) ? ` <i>${obs(f)}</i>` : ""}${eu() ? " " + selo(f) : ""}</span><b>${velho(f) ? "Preencher" : R(f.valor)}</b></button>`).join("") +
       `<button class="link esq" data-novo="${l}">+ Adicionar</button></div>`;
-    a.innerHTML = `<div class="tela">${tri()}<h2>Todo mês</h2>` + lado("entra", "Entra") + lado("sai", "Sai todo mês") +
-      (eu() ? `<button class="link esq" data-ir="separar">De quem é cada gasto</button>` : `<button class="link esq" data-nomes>Separar por pessoa</button>`) +
+    a.innerHTML = `<div class="tela">${tri()}` + (base === "entra" ? lado("entra", "Entradas") : lado("sai", "Saídas")) +
+      (eu() ? `<button class="link esq" data-ir="separar">De quem é cada um</button>` : `<button class="link esq" data-nomes>Separar por pessoa</button>`) +
       (arq ? (meu ? `<button class="link esq" data-junto>Usar junto com outra pessoa</button>` : `<div class="m">Controle usado por vocês dois</div>`) : "") +
       (loc.ler("recusados", []).length ? `<button class="link esq" data-aceitar>Ver convite recusado</button>` : "") + "</div>";
   }
@@ -515,7 +516,7 @@ function abrirFixo(f) {
   const cartao = f.tipo === "cartao"; $("lValor").hidden = cartao; $("lCart").hidden = f.lado !== "sai" || !vivos("cartao").length;
   $("fcart").innerHTML = `<option value="">Conta ou Pix</option>` + vivos("cartao").map(c => `<option value="${esc(c.id)}">${esc(c.nome)} crédito</option>`).join("");
   $("fcart").value = f.cartao && reg[f.cartao] && !reg[f.cartao].del ? f.cartao : "";
-  $("dlgT").textContent = cartao ? "Cartão" : f.lado === "entra" ? "Entra" : "Sai todo mês";
+  $("dlgT").textContent = cartao ? "Cartão" : f.lado === "entra" ? "Entrada" : "Saída";
   $("nome").value = f.nome || ""; $("nome").placeholder = cartao ? "Ex.: Nubank da Ana" : f.lado === "entra" ? "Ex.: Salário" : "Ex.: Aluguel";
   $("valor").value = f.valor ? (f.valor / 100).toFixed(2).replace(".", ",") : "";
   const mm = !f.varia && f.mes || hoje().slice(0, 7);
@@ -554,7 +555,7 @@ $("raiz").addEventListener("click", e => {
   else if (d.mantem) { gravar({ id: idPar(d.mantem, d.com), tipo: "par", a: d.mantem, b: d.com }); render(); }
   else if ("voltar" in d) { if (reg[apagado]) gravar({ ...reg[apagado], del: false }); apagado = null; render(); }
   else if ("gravax" in d) { if (b.disabled) return; const n = gravarExtrato(); if (n < 0) return; ext = null; tela = repetidos().length ? "repetidos" : "lanc"; $("app").scrollTop = 0; render(); }
-  else if (d.ir) { if (d.ir === "lanc" && tela !== "repetidos") mesL = catL = ""; ext = null; apagado = null; menu = false; tela = d.ir; de = ""; $("app").scrollTop = 0; aberto = ""; dig = ""; parc = 1; render(); }
+  else if (d.ir) { if (d.ir === "separar") ladoDe = tela === "entra" ? "entra" : "sai"; if (d.ir === "lanc" && tela !== "repetidos") mesL = catL = ""; ext = null; apagado = null; menu = false; tela = d.ir; de = ""; $("app").scrollTop = 0; aberto = ""; dig = ""; parc = 1; render(); }
   else if (d.tecla) tecla(d.tecla);
   else if ("colocar" in d) {
     reg = comLista(); chegou = null; tela = "inicio";
@@ -645,7 +646,7 @@ $("peForm").addEventListener("submit", e => {
   if (!a || !b) { (a ? $("n2") : $("n1")).focus(); return; }
   gravar({ id: "p-1", tipo: "pessoa", nome: a }); gravar({ id: "p-2", tipo: "pessoa", nome: b });
   if (novo) loc.gravar("eu", "p-1");
-  $("pe").close(); tela = "separar"; render();
+  $("pe").close(); if (tela !== "separar") ladoDe = tela === "entra" ? "entra" : "sai"; tela = "separar"; render();
 });
 $("jtFechar").onclick = () => $("jt").close();
 $("jtForm").addEventListener("submit", async e => {
