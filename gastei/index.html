@@ -160,7 +160,20 @@ input::placeholder{color:#7d798a}
 .erro{color:var(--ne);font-size:17px;margin:0 0 10px}
 .dir{display:flex;justify-content:space-between;margin-top:6px}
 .tira{color:var(--ne)}
-@media(prefers-reduced-motion:no-preference){.folha{animation:sobe .28s cubic-bezier(.2,.8,.2,1)}@keyframes sobe{from{transform:translateY(100%)}}#menu{transition:width .2s}}
+.tcom{margin-top:14px}.tprox{margin-top:10px;text-align:center}
+.cx.dia>.lin{padding:4px 0 12px}
+.tol{margin:0 0 12px;padding:0;font-size:18px;line-height:1.45}ol.tol{padding-left:24px}.tol li{padding:4px 0}
+#tour{position:fixed;z-index:20}
+.tanel{position:fixed;border-radius:18px;border:2px solid var(--tx);box-shadow:0 0 0 200vmax #000a;pointer-events:none}
+.tanel.toca{border:3px solid var(--ac)}
+.tcard{position:fixed;width:min(340px,calc(100vw - 24px));background:var(--tx);color:var(--ax);border-radius:20px;padding:8px 16px 14px;box-shadow:0 8px 30px #000c;--ac:#5b35c9;--ax:#170d38}
+.tcard p{font-size:18px;line-height:1.4;font-weight:500}
+.ttopo{display:flex;justify-content:space-between;align-items:center;font-size:15px;font-weight:600;color:#5a5570}
+.ttopo .link{font-size:15px;padding:10px 0 10px 16px}
+.tbot{display:flex;justify-content:flex-end;gap:8px;margin-top:12px}
+.tcont{background:var(--ac);color:#fff;border-radius:14px;font-size:18px;font-weight:700;padding:11px 20px;min-height:44px}
+.tcont:disabled{opacity:.4}
+@media(prefers-reduced-motion:no-preference){.pulsa .tcard{animation:tpulsa .3s}@keyframes tpulsa{30%{transform:translateX(-7px)}70%{transform:translateX(7px)}}.folha{animation:sobe .28s cubic-bezier(.2,.8,.2,1)}@keyframes sobe{from{transform:translateY(100%)}}#menu{transition:width .2s}}
 @media(max-width:900px){.colunas{grid-template-columns:minmax(0,1fr)}.ini{max-width:520px}}
 @media(max-width:700px){
 #menu,#raiz.enc #menu{position:fixed;inset:0 auto 0 0;width:234px;transform:translateX(-102%);visibility:hidden}
@@ -239,6 +252,7 @@ input::placeholder{color:#7d798a}
 <script src="config.js"></script>
 <script src="drive.js"></script>
 <script src="extrato.js"></script>
+<script src="tour.js"></script>
 <script src="app.js"></script>
 </body>
 </html>

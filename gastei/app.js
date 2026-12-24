@@ -277,13 +277,14 @@ async function abrirExtrato(arqs) {
 // ---------- só visual ----------
 let quem = 0, bar = 0, menu = false, salvou = 0, abriuEm = 0;   // nada disso é gravado
 const I = {
+  ajuda: '<circle cx="12" cy="12" r="9"/><path d="M9.5 9.5a2.5 2.5 0 1 1 3.5 2.3c-.7.3-1 .8-1 1.7M12 16.8v.1"/>',
   lanc: '<path d="M9 6h11M9 12h11M9 18h11"/><circle cx="4.5" cy="6" r="1"/><circle cx="4.5" cy="12" r="1"/><circle cx="4.5" cy="18" r="1"/>', inicio: '<path d="M3 11 12 4l9 7v9h-6v-6H9v6H3z"/>', entra: '<path d="M12 4v11M7 10.5l5 5 5-5M5 20h14"/>', sai: '<path d="M12 16V5M7 9.5l5-5 5 5M5 20h14"/>', cartoes: '<rect x="3" y="5" width="18" height="14" rx="3"/><path d="M3 10h18"/>', futuro: '<rect x="4" y="5" width="16" height="15" rx="3"/><path d="M4 10h16M8 3v4M16 3v4"/>', tri: '<path d="M4 7h16M4 12h16M4 17h16"/>', volta: '<path d="M14 6l-6 6 6 6"/>',
   Mercado: '<path d="M3 4h3l2 11h10l2-8H7"/><circle cx="9" cy="19" r="1.3"/><circle cx="17" cy="19" r="1.3"/>', "Comer fora": '<path d="M7 3v18M4 3v5a3 3 0 0 0 6 0V3M17 21V3c-3 2-3 8 0 10"/>', Transporte: '<path d="M4 16v-4l2-6h12l2 6v4zM4 12h16"/><circle cx="8" cy="17" r="1.6"/><circle cx="16" cy="17" r="1.6"/>', Casa: '<path d="M3 11 12 4l9 7v9H3z"/>', Outros: '<circle cx="5" cy="12" r="1"/><circle cx="12" cy="12" r="1"/><circle cx="19" cy="12" r="1"/>'
 };
 const CORES = ["#7fd1ff", "#ffc46b", "#c5b0ff", "#ff9f9f", "#b7c6da"];
 const svg = k => `<svg viewBox="0 0 24 24" aria-hidden="true">${I[k]}</svg>`;
 const bola = (k, cor) => `<span class="bola" style="--k:${cor}">${svg(k)}</span>`;
-const TELAS = [["inicio", "Início"], ["lanc", "Lançamentos"], ["entra", "Entradas"], ["sai", "Saídas"], ["cartoes", "Cartões"], ["futuro", "Próximos meses"]];
+const TELAS = [["inicio", "Início"], ["lanc", "Lançamentos"], ["entra", "Entradas"], ["sai", "Saídas"], ["cartoes", "Cartões"], ["futuro", "Próximos meses"], ["ajuda", "Como usar"]];
 const tri = () => `<button class="tri" data-menu aria-label="Abrir menu" aria-controls="menu" aria-expanded="${menu}">${svg("tri")}Gastei</button>`;
 function pintaMenu(atual) {
   const enc = loc.ler("enc", false);
@@ -328,14 +329,15 @@ function inicio() {
   const avisos = (naTela().some(velho) ? `<button class="pag" data-ir="${naTela().some(f => velho(f) && f.lado === "entra") ? "entra" : "sai"}"><span>Falta preencher valor de ${MESES[new Date().getMonth()]}</span><b>Ver</b></button>` : "") +
     (nr ? `<button class="pag alerta" data-ir="repetidos"><span>${nr === 1 ? "1 lançamento parece repetido" : nr + " lançamentos parecem repetidos"}</span><b>Ver</b></button>` : "") +
     (chegou ? `<button class="pag" data-ir="lista"><span>Chegou uma lista de lançamentos</span><b>Ver</b></button>` : "");
+  const convite = DEMO && G.TOUR || loc.ler("viuajuda", false) ? "" : `<button class="pag" data-ir="ajuda"><span>Aprenda a mexer no Gastei</span><b>Ver</b></button>`;
   const pe = `${u && !u.del ? `<div class="ult"><span>${esc(u.cat)} ${R(u.valor)}${u.parc > 1 ? ` em ${u.parc}×` : ""}${nomePag(u) ? " · " + esc(nomePag(u)) : ""}</span><button class="link" data-desfazer>Desfazer</button></div>` : ""}
     ${g ? `<div class="m drive">${g}</div>` : `<button class="link drive" data-entrar>Entrar no Google para guardar</button>`}`;
-  if (!r.entra) return `<div class="tela centro">${tri()}${avisos}<div class="meio m">Para começar, diga quanto entra por mês</div><button class="cheio" data-ir="entra">Começar</button>${pe}</div>`;
+  if (!r.entra) return `<div class="tela centro">${tri()}${avisos}${convite}<div class="meio m">Para começar, diga quanto entra por mês</div><button class="cheio" data-ir="entra">Começar</button>${pe}</div>`;
   const p = r.cada && r.cada[quem - 1];
   const circulo = !p ? anel((r.sobra < 0 ? "Vai faltar" : "Vai sobrar") + " em " + MESES[new Date().getMonth()], r.sobra, r.sobra < 0, r.sobra >= 0 ? porDia(r.sobra, true) : "")
     : p.sobra < 0 ? anel(`${esc(p.nome)}, falta`, p.sobra, true, "") : anel(`${esc(p.nome)} pode gastar`, p.livre, false, porDia(p.livre, true));
   const botoes = !r.cada ? "" : `<div class="pts" role="group" aria-label="De quem">${["Os dois", ...r.cada.map(x => x.nome)].map((n, i) => `<button data-quem="${i}" aria-pressed="${i === (p ? quem : 0)}" class="${i && r.cada[i - 1].sobra < 0 ? "falta" : ""}">${esc(n)}</button>`).join("")}</div>`;
-  return `<div class="tela ini">${tri()}${avisos}<div class="colunas"><div class="col">${circulo}${botoes}${p && p.sobra >= 0 && p.livre < p.sobra ? `<p class="m cobre">já cobrindo a falta de ${esc(p.cobre)}</p>` : ""}
+  return `<div class="tela ini">${tri()}${avisos}${convite}<div class="colunas"><div class="col">${circulo}${botoes}${p && p.sobra >= 0 && p.livre < p.sobra ? `<p class="m cobre">já cobrindo a falta de ${esc(p.cobre)}</p>` : ""}
     ${r.fatura ? `<div class="cx"><p class="m">Cartão para pagar em ${nomeMes(mesMais(hoje().slice(0, 7), 1))}</p><strong class="v">${R(r.fatura)}</strong></div>` : ""}${cxTetos()}${pe}</div>
     <div class="col">${grafico()}${maiores()}</div></div></div>`;
 }
@@ -434,7 +436,7 @@ function render() {
   }
   const lanca = tela === "gastei";
   const base = lanca || tela === "lista" && !chegou || tela === "extrato" && !ext || tela === "pagar" && !(mesP > hoje().slice(0, 7)) || tela === "separar" && !eu() ? "inicio" : tela;
-  const fab = !lanca && TELAS.some(t => t[0] === base) && !!resumo().entra;
+  const fab = !lanca && base !== "ajuda" && TELAS.some(t => t[0] === base) && !!resumo().entra;
   $("menu").hidden = false; pintaMenu(base);
   if (base === "inicio") {
     a.innerHTML = inicio();
@@ -450,6 +452,8 @@ function render() {
       bloco("Vão aparecer também no cartão", lig, v) + bloco("Entradas", l.filter(r => r.lado === "entra"), v) + bloco("Saídas", l.filter(r => r.lado === "sai"), v) +
       bloco("Parcelas (valor por mês)", g.filter(r => r.parc), r => parcela(r.valor, r.parc, 1)) +
       bloco("Gastos deste mês", g.filter(r => !r.parc && r.data.slice(0, 7) === m), v) + bloco("Gastos de outros meses", g.filter(r => !r.parc && r.data.slice(0, 7) !== m), v) + "</div>";
+  } else if (base === "ajuda") {
+    loc.gravar("viuajuda", true); a.innerHTML = T.tela(tri(), aberto);
   } else if (base === "lanc") {
     a.innerHTML = telaLanc();
   } else if (base === "repetidos") {
@@ -555,12 +559,13 @@ $("raiz").addEventListener("click", e => {
   if (d.ir === "gastei" && Date.now() - salvou < 600) return;   // segundo toque sem querer logo depois de salvar
   if (b.classList.contains("veu") && Date.now() - abriuEm < 500) return;   // duplo clique no + Gastei não fecha a folha
   if (d.ir === "gastei") abriuEm = Date.now();
-  if ("menu" in d) abrirMenu(true);
+  if (d.tour) T.comecar(d.tour);
+  else if ("menu" in d) abrirMenu(true);
   else if ("fechamenu" in d) abrirMenu(false);
   else if ("encolher" in d) { loc.gravar("enc", !loc.ler("enc", false)); pintaMenu(tela); refocar("[data-encolher]"); }
   else if (d.quem) { quem = Number(d.quem); render(); refocar(`[data-quem="${quem}"]`); }
   else if (d.bar) { bar = Number(d.bar); render(); refocar(`[data-bar="${bar}"]`); }
-  else if (d.abrir) { if (document.activeElement) document.activeElement.blur(); aberto = aberto === d.abrir ? "" : d.abrir; render(); }
+  else if (d.abrir) { if (document.activeElement) document.activeElement.blur(); aberto = aberto === d.abrir ? "" : d.abrir; render(); if (tela === "ajuda") refocar(`[data-abrir="${d.abrir}"]`); }
   else if (d.sou) { loc.gravar("eu", d.sou); tela = "inicio"; de = ""; render(); }
   else if (d.de) { de = d.de; render(); }
   else if (d.troca) {
@@ -721,6 +726,7 @@ async function sincronizar() {
 }
 function acordar() { if (document.visibilityState !== "visible") return; if (tela === "inicio" && G.podeRenovar()) return G.entrar(true); if (tela === "inicio") render(); sincronizar(); }
 G.lerRetorno();
+if (location.hash === "#ajuda") { tela = "ajuda"; history.replaceState(null, "", location.pathname + location.search); }   // volta do treino
 render();
 acordar();
 document.addEventListener("visibilitychange", acordar);

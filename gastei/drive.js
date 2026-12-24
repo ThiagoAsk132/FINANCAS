@@ -4,8 +4,9 @@
 (() => {
 "use strict";
 const CFG = window.G_CONFIG;
-const DEMO = new URLSearchParams(location.search).has("demo");
-const P = DEMO ? "gasteiDemo_" : "gastei_";
+const QS = new URLSearchParams(location.search), TOUR = QS.get("tour"), VOLTA = QS.has("volta");   // TOUR = treino, com dados inventados à parte
+const DEMO = QS.has("demo") || !!TOUR;
+const P = TOUR ? "gasteiTour_" : DEMO ? "gasteiDemo_" : "gastei_";
 const API = "https://www.googleapis.com/drive/v3/files";
 const UP = "https://www.googleapis.com/upload/drive/v3/files";
 
@@ -90,5 +91,5 @@ async function baixar(id) {
 async function subir(id, registros) {
   await api(UP + "/" + id + "?uploadType=media", { method: "PATCH", headers: JS, body: JSON.stringify({ formato: "gastei-1", registros }) });
 }
-window.G = { DEMO, loc, SemLogin, token, entrar, podeRenovar, lerRetorno, achar, entradas, criar, baixar, subir, compartilhar, quemSou };
+window.G = { DEMO, TOUR, VOLTA, loc, SemLogin, token, entrar, podeRenovar, lerRetorno, achar, entradas, criar, baixar, subir, compartilhar, quemSou };
 })();
