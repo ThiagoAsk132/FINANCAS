@@ -5,6 +5,7 @@ const $ = id => document.getElementById(id);
 const CATS = ["Mercado", "Comer fora", "Transporte", "Casa", "Outros"];
 const MESES = ["janeiro", "fevereiro", "março", "abril", "maio", "junho", "julho", "agosto", "setembro", "outubro", "novembro", "dezembro"];
 let reg = loc.ler("reg", {}), tela = "inicio", dig = "", parc = 1, estado = "", edit = null, aberto = "", chegou = null, de = "";
+let mesP = "", voltaP = "futuro";   // mês à mostra em "O que pagar" e tela de onde veio
 let ladoDe = "sai";   // de qual tela (entra ou sai) veio "De quem é cada um"
 let mesL = "", catL = "", ext = null, apagado = null, gx = null;   // Lançamentos: mês e categoria à mostra; extrato em conferência; último apagado; gasto em edição
 let sim = "";   // valor digitado na simulação de compra
@@ -87,6 +88,19 @@ function futuro(k) {
   const parcelas = gs.filter(g => g.parc > 1).map(g => { const x = g.forma === "credito" ? ant : m, [a, b] = g.data.split("-").map(Number), [c, d] = x.split("-").map(Number); return { nome: g.desc || g.cat, k: (c - a) * 12 + d - b + 1, n: g.parc, valor: noMes(g, x) }; }).filter(p => p.valor).sort((x, y) => y.valor - x.valor);
   const ja = soma(contas) + soma(fcart) + soma(parcelas) + vista, reserva = Math.max(0, diaADia() - vista);
   return { m, contas: soma(contas), fcart: soma(fcart), parcelas, vista, ja, reserva, livre: soma(valendo(m).filter(f => f.lado === "entra")) - ja - reserva };
+}
+// O que pagar em um mês, nome por nome: contas, a fatura de cada cartão (compras do mês anterior) e o que já está marcado em Pix ou débito. A soma é o "já tem" de futuro().
+function aPagar(m) {
+  const ant = mesMais(m, -1), sai = x => valendo(x).filter(f => f.lado === "sai"), cartoes = {};
+  const conta = f => ({ nome: f.nome, info: obs(f), valor: f.valor, r: f });
+  const compra = (g, x) => { const k = numMes(x) - numMes(g.data.slice(0, 7)) + 1; return { nome: g.desc || g.cat, info: g.parc > 1 ? `parcela ${k} de ${g.parc}` + (k === g.parc ? ", última" : "") : "compra de " + dm(g.data), valor: noMes(g, x), r: g }; };
+  const por = (id, i) => (cartoes[id] = cartoes[id] || []).push(i);
+  for (const f of sai(ant)) if (f.cartao) por(f.cartao, conta(f));
+  for (const g of vivos("gasto")) if (g.forma === "credito" && noMes(g, ant)) por(g.cartao || "", compra(g, ant));
+  const grupo = (nome, l, fatura) => ({ nome, itens: l.sort((a, b) => b.valor - a.valor), total: soma(l), fatura });
+  return [grupo("Contas", sai(m).filter(f => !f.cartao).map(conta)),
+    ...Object.entries(cartoes).map(([id, l]) => grupo("Fatura " + (reg[id] ? reg[id].nome : "do cartão"), l, true)).sort((a, b) => b.total - a.total),
+    grupo("Pix e débito já marcados", vivos("gasto").filter(g => g.forma !== "credito" && noMes(g, m)).map(g => compra(g, m)))].filter(g => g.itens.length);
 }
 // Compra no crédito feita hoje: a 1ª parcela cai no mês que vem. Cabe sem apertar = a parcela usa no máximo metade do que fica livre em cada mês.
 function simular(v) {
@@ -274,7 +288,7 @@ const tri = () => `<button class="tri" data-menu aria-label="Abrir menu" aria-co
 function pintaMenu(atual) {
   const enc = loc.ler("enc", false);
   $("raiz").classList.toggle("enc", enc);
-  $("menu").innerHTML = `<strong>Gastei</strong>` + TELAS.map(([t, n]) => `<button data-ir="${t}" aria-label="${n}" title="${n}" ${({ separar: ladoDe, repetidos: "lanc", extrato: "lanc" }[atual] || atual) === t ? 'aria-current="page"' : ""}>${svg(t)}<span>${n}</span></button>`).join("") +
+  $("menu").innerHTML = `<strong>Gastei</strong>` + TELAS.map(([t, n]) => `<button data-ir="${t}" aria-label="${n}" title="${n}" ${({ separar: ladoDe, repetidos: "lanc", extrato: "lanc", pagar: "futuro" }[atual] || atual) === t ? 'aria-current="page"' : ""}>${svg(t)}<span>${n}</span></button>`).join("") +
     `<button class="rec" data-encolher aria-label="${enc ? "Abrir menu" : "Encolher menu"}" title="${enc ? "Abrir menu" : "Encolher menu"}">${svg(enc ? "tri" : "volta")}<span>Encolher menu</span></button>`;
 }
 // Menu aberto (celular) e folha deixam o fundo sem foco.
@@ -299,7 +313,7 @@ function anel(rotulo, valor, neg, dia) {
 function grafico() {
   const l = [...Array(6)].map((_, i) => futuro(i + 1)), x = l[bar], max = Math.max(1, ...l.map(f => Math.abs(f.livre))), neg = x.livre < 0;
   return `<div class="cx"><p class="m">${neg ? "Falta" : "Livre"} em ${nomeMes(x.m)}</p><strong class="v ${neg ? "falta" : ""}">${R(Math.abs(x.livre))}</strong><p class="m">já tem ${R(x.ja)}</p>
-    <div class="bars">${l.map((f, i) => `<button data-bar="${i}" aria-pressed="${i === bar}" aria-label="${nomeMes(f.m)}: ${f.livre < 0 ? "falta" : "livre"} ${R(Math.abs(f.livre))}"><span><i class="${f.livre < 0 ? "neg" : ""}" style="height:${Math.abs(f.livre) / max * 100}%"></i></span>${nomeMes(f.m).slice(0, 3)}</button>`).join("")}</div></div>`;
+    <div class="bars">${l.map((f, i) => `<button data-bar="${i}" aria-pressed="${i === bar}" aria-label="${nomeMes(f.m)}: ${f.livre < 0 ? "falta" : "livre"} ${R(Math.abs(f.livre))}"><span><i class="${f.livre < 0 ? "neg" : ""}" style="height:${Math.abs(f.livre) / max * 100}%"></i></span>${nomeMes(f.m).slice(0, 3)}</button>`).join("")}</div><button class="link esq" data-pagar="${x.m}">O que pagar em ${nomeMes(x.m)}</button></div>`;
 }
 function maiores() {
   const l = naTela().filter(f => f.lado === "sai").sort((a, b) => b.valor - a.valor).slice(0, 4);
@@ -351,6 +365,15 @@ function telaLanc() {
     ${velhas.length ? `<div class="cx dia"><div class="m">Parcelas de compras antigas, ${R(sm(velhas))}</div>${velhas.map(g => linhaG(g, m)).join("")}</div>` : ""}
     ${l.length ? "" : `<div class="cx m">Nada lançado ${catL ? "em " + catL + " " : ""}neste mês.</div>`}
     <button class="link esq" data-tetos>Teto de gasto por categoria</button></div>`;
+}
+function telaPagar() {
+  const k = numMes(mesP) - numMes(hoje().slice(0, 7)), x = futuro(k), l = aPagar(mesP);
+  const item = i => `<div class="li"><div>${esc(i.nome)}<small>${[i.info, eu() ? nomeDono(dono(i.r)) : ""].filter(Boolean).map(esc).join(" · ")}</small></div><b>${R(i.valor)}</b></div>`;
+  return `<div class="tela">${tri()}<button class="link topo" data-ir="${voltaP}">‹ Voltar</button>
+    <div class="mesn"><button data-mesp="-1" aria-label="Mês anterior" ${k <= 1 ? "disabled" : ""}>${svg("volta")}</button><div><span class="m">O que pagar em</span><h2>${nomeMes(mesP)}${mesP.slice(0, 4) === hoje().slice(0, 4) ? "" : " de " + mesP.slice(0, 4)}</h2><strong class="v">${R(x.ja)}</strong></div><button class="ir" data-mesp="1" aria-label="Próximo mês" ${k >= 12 ? "disabled" : ""}>${svg("volta")}</button></div>
+    ${l.map(g => g.fatura ? `<details class="cx dia"><summary class="fat"><span>${esc(g.nome)}<small>${g.itens.length === 1 ? "1 item" : g.itens.length + " itens"}, toque para ver</small></span><b>${R(g.total)}</b></summary>${g.itens.map(item).join("")}</details>`
+      : `<div class="cx dia"><div class="fat"><span>${esc(g.nome)}</span><b>${R(g.total)}</b></div>${g.itens.map(item).join("")}</div>`).join("") || `<div class="cx m">Nada marcado para este mês ainda.</div>`}
+    <div class="m">Só o que já está lançado. Compra nova no crédito aumenta a fatura do mês seguinte.</div></div>`;
 }
 function telaRepetidos() {
   const l = repetidos();
@@ -410,7 +433,7 @@ function render() {
     return;
   }
   const lanca = tela === "gastei";
-  const base = lanca || tela === "lista" && !chegou || tela === "extrato" && !ext || tela === "separar" && !eu() ? "inicio" : tela;
+  const base = lanca || tela === "lista" && !chegou || tela === "extrato" && !ext || tela === "pagar" && !(mesP > hoje().slice(0, 7)) || tela === "separar" && !eu() ? "inicio" : tela;
   const fab = !lanca && TELAS.some(t => t[0] === base) && !!resumo().entra;
   $("menu").hidden = false; pintaMenu(base);
   if (base === "inicio") {
@@ -431,6 +454,8 @@ function render() {
     a.innerHTML = telaLanc();
   } else if (base === "repetidos") {
     a.innerHTML = telaRepetidos();
+  } else if (base === "pagar") {
+    a.innerHTML = telaPagar();
   } else if (base === "extrato") {
     a.innerHTML = telaExtrato();
   } else if (base === "cartoes") {
@@ -456,15 +481,13 @@ function render() {
       `<button class="link esq" data-nomes>Mudar nomes</button><button class="link esq" data-sou="${outra().id}">Este celular é de ${esc(outra().nome)}</button></div>`;
   } else if (base === "futuro") {
     const l = [...Array(12)].map((_, i) => futuro(i + 1)), muda = vivos("fixo").filter(f => f.lado === "entra" && f.varia).map(f => f.nome);
-    const it = (n, v) => v ? `<div><span>${n}</span><span>${R(v)}</span></div>` : "";
     a.innerHTML = `<div class="tela">${tri()}<div class="cx"><h2>Quero comprar parcelado</h2>
       <label class="campo"><span>Valor da compra</span><input id="simV" inputmode="decimal" autocomplete="off" placeholder="1000" value="${esc(sim)}"></label>
       <div class="cabe" id="simR" aria-live="polite">${simular(centavos(sim || "0"))}</div></div>
       <div class="cx"><h2>Próximos meses</h2>
       <label class="campo"><span>Reserva do dia a dia, por mês</span><input id="diaV" inputmode="decimal" autocomplete="off" value="${(diaADia() / 100).toFixed(2).replace(".", ",")}"></label>
       <div class="m">Mercado, comer fora, transporte e outros.${muda.length ? ` Não conta renda que muda todo mês: ${esc(muda.join(", "))}.` : ""}</div>` +
-      l.map(x => { const ab = aberto === x.m; return `<button class="lin" data-abrir="${x.m}" aria-expanded="${ab}"><span>${nomeMes(x.m)} <i>${ab ? "▴" : "▾"}<br>já tem ${R(x.ja)}</i></span><b class="${x.livre < 0 ? "falta" : ""}">${x.livre < 0 ? "falta " : "livre "}${R(Math.abs(x.livre))}</b></button>` + (!ab ? "" :
-        `<div class="itens">${it("Contas de todo mês", x.contas)}${it("Contas no cartão", x.fcart)}${it("Compras à vista já feitas", x.vista)}${x.parcelas.map(p => it(`${esc(p.nome)} ${p.k}/${p.n}`, p.valor)).join("")}${it("Reserva do dia a dia", x.reserva)}</div>`); }).join("") + "</div></div>";
+      l.map(x => `<button class="lin" data-pagar="${x.m}"><span>${nomeMes(x.m)} <i>›<br>a pagar ${R(x.ja)}</i></span><b class="${x.livre < 0 ? "falta" : ""}">${x.livre < 0 ? "falta " : "livre "}${R(Math.abs(x.livre))}</b></button>`).join("") + "</div></div>";
   } else if (base === "entra" || base === "sai") {
     const lado = (l, t) => `<div class="cx"><h2>${t}</h2>` + naTela().filter(f => f.lado === l).map(f => `<button class="lin" data-fixo="${esc(f.id)}"><span>${esc(f.nome)}${obs(f) ? ` <i>${obs(f)}</i>` : ""}${eu() ? " " + selo(f) : ""}</span><b>${velho(f) ? "Preencher" : R(f.valor)}</b></button>`).join("") +
       `<button class="link esq" data-novo="${l}">+ Adicionar</button></div>`;
@@ -548,6 +571,8 @@ $("raiz").addEventListener("click", e => {
   else if ("nomes" in d) { const p = pessoas(); $("n1").value = p[0] ? p[0].nome : ""; $("n2").value = p[1] ? p[1].nome : ""; $("peD").hidden = !!p.length; $("n1").parentNode.firstChild.data = p.length ? "Primeira pessoa" : "Seu nome"; $("n2").parentNode.firstChild.data = p.length ? "Segunda pessoa" : "Nome da outra pessoa"; $("pe").showModal(); }
   else if (d.gasto) { if (reg[d.gasto] && !reg[d.gasto].del) abrirGasto(reg[d.gasto]); else render(); }
   else if (d.mes) { mesL = mesMais(mesL || hoje().slice(0, 7), Number(d.mes)); $("app").scrollTop = 0; render(); refocar(`[data-mes="${d.mes}"]`); }
+  else if (d.pagar) { voltaP = tela === "inicio" ? "inicio" : "futuro"; mesP = d.pagar; tela = "pagar"; $("app").scrollTop = 0; render(); }
+  else if (d.mesp) { if (b.disabled) return; mesP = mesMais(mesP, Number(d.mesp)); $("app").scrollTop = 0; render(); refocar(`[data-mesp="${d.mesp}"]`); }
   else if ("filtro" in d) { catL = d.filtro; render(); refocar(`[data-filtro="${catL}"]`); }
   else if ("extrato" in d) { $("arqx").value = ""; $("arqx").click(); }
   else if ("tetos" in d) abrirTetos();
