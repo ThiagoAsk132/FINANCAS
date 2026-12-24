@@ -144,85 +144,160 @@ function porDia(sobra, curto) {
   if (curto) return dias === 1 ? v + " para hoje" : v + " por dia";
   return dias === 1 ? `Dá ${v} para hoje, último dia do mês` : `Dá ${v} por dia até o dia ${fim}`;
 }
+// ---------- só visual ----------
+let quem = 0, bar = 0, menu = false, salvou = 0, abriuEm = 0;   // nada disso é gravado
+const I = {
+  inicio: '<path d="M3 11 12 4l9 7v9h-6v-6H9v6H3z"/>', mes: '<path d="M4 9h13l-3-4M20 15H7l3 4"/>', cartoes: '<rect x="3" y="5" width="18" height="14" rx="3"/><path d="M3 10h18"/>', futuro: '<rect x="4" y="5" width="16" height="15" rx="3"/><path d="M4 10h16M8 3v4M16 3v4"/>', tri: '<path d="M4 7h16M4 12h16M4 17h16"/>', volta: '<path d="M14 6l-6 6 6 6"/>',
+  Mercado: '<path d="M3 4h3l2 11h10l2-8H7"/><circle cx="9" cy="19" r="1.3"/><circle cx="17" cy="19" r="1.3"/>', "Comer fora": '<path d="M7 3v18M4 3v5a3 3 0 0 0 6 0V3M17 21V3c-3 2-3 8 0 10"/>', Transporte: '<path d="M4 16v-4l2-6h12l2 6v4zM4 12h16"/><circle cx="8" cy="17" r="1.6"/><circle cx="16" cy="17" r="1.6"/>', Casa: '<path d="M3 11 12 4l9 7v9H3z"/>', Outros: '<circle cx="5" cy="12" r="1"/><circle cx="12" cy="12" r="1"/><circle cx="19" cy="12" r="1"/>'
+};
+const CORES = ["#7fd1ff", "#ffc46b", "#c5b0ff", "#ff9f9f", "#b7c6da"];
+const svg = k => `<svg viewBox="0 0 24 24" aria-hidden="true">${I[k]}</svg>`;
+const bola = (k, cor) => `<span class="bola" style="--k:${cor}">${svg(k)}</span>`;
+const TELAS = [["inicio", "Início"], ["mes", "Todo mês"], ["cartoes", "Cartões"], ["futuro", "Próximos meses"]];
+const tri = () => `<button class="tri" data-menu aria-label="Abrir menu" aria-controls="menu" aria-expanded="${menu}">${svg("tri")}Gastei</button>`;
+function pintaMenu(atual) {
+  const enc = loc.ler("enc", false);
+  $("raiz").classList.toggle("enc", enc);
+  $("menu").innerHTML = `<strong>Gastei</strong>` + TELAS.map(([t, n]) => `<button data-ir="${t}" aria-label="${n}" title="${n}" ${(atual === "separar" ? "mes" : atual) === t ? 'aria-current="page"' : ""}>${svg(t)}<span>${n}</span></button>`).join("") +
+    `<button class="rec" data-encolher aria-label="${enc ? "Abrir menu" : "Encolher menu"}" title="${enc ? "Abrir menu" : "Encolher menu"}">${svg(enc ? "tri" : "volta")}<span>Encolher menu</span></button>`;
+}
+// Menu aberto (celular) e folha deixam o fundo sem foco.
+function travas() {
+  const folha = !$("folha").hidden;
+  $("raiz").classList.toggle("aberto", menu);
+  $("app").inert = $("fab").inert = folha || menu;
+  $("menu").inert = folha;
+  const t = document.querySelector(".tri"); if (t) t.setAttribute("aria-expanded", menu);
+}
+function abrirMenu(v) {
+  menu = v; travas();
+  const f = document.querySelector(v ? "#menu [aria-current], #menu button" : ".tri");
+  if (f) setTimeout(() => f.focus({ preventScroll: true }), v ? 60 : 0);
+}
+function refocar(sel) { const f = document.querySelector(sel); if (f) f.focus({ preventScroll: true }); }
+function anel(rotulo, valor, neg, dia) {
+  const d = new Date(), fim = new Date(d.getFullYear(), d.getMonth() + 1, 0).getDate(), dias = fim - d.getDate() + 1, L = 2 * Math.PI * 45, v = R(Math.abs(valor));
+  return `<div class="anel"><svg viewBox="0 0 100 100" aria-hidden="true"><circle cx="50" cy="50" r="45" stroke="var(--ca)"/><circle cx="50" cy="50" r="45" stroke="var(${neg ? "--ne" : "--ac"})" stroke-dasharray="${L * dias / fim} ${L}"/></svg>
+    <div><span>${rotulo}</span><strong class="${neg ? "falta" : ""}" style="--n:${v.length}">${v}</strong>${dia ? `<span>${dia}</span>` : ""}<span>${d.getDate() === fim ? "último dia" : dias === 1 ? "falta 1 dia" : `faltam ${dias} dias`}</span></div></div>`;
+}
+function grafico() {
+  const l = [...Array(6)].map((_, i) => futuro(i + 1)), x = l[bar], max = Math.max(1, ...l.map(f => Math.abs(f.livre))), neg = x.livre < 0;
+  return `<div class="cx"><p class="m">${neg ? "Falta" : "Livre"} em ${nomeMes(x.m)}</p><strong class="v ${neg ? "falta" : ""}">${R(Math.abs(x.livre))}</strong><p class="m">já tem ${R(x.ja)}</p>
+    <div class="bars">${l.map((f, i) => `<button data-bar="${i}" aria-pressed="${i === bar}" aria-label="${nomeMes(f.m)}: ${f.livre < 0 ? "falta" : "livre"} ${R(Math.abs(f.livre))}"><span><i class="${f.livre < 0 ? "neg" : ""}" style="height:${Math.abs(f.livre) / max * 100}%"></i></span>${nomeMes(f.m).slice(0, 3)}</button>`).join("")}</div></div>`;
+}
+function maiores() {
+  const l = naTela().filter(f => f.lado === "sai").sort((a, b) => b.valor - a.valor).slice(0, 4);
+  return !l.length ? "" : `<div class="cx"><h2>Todo mês</h2>` + l.map(f => {
+    const c = f.cartao && reg[f.cartao] && !reg[f.cartao].del ? reg[f.cartao] : null;
+    return `<div class="li">${f.cartao ? bola("cartoes", CORES[2]) : bola("Casa", CORES[3])}<div>${esc(f.nome)}<small>${c ? "no cartão " + esc(c.nome) : "conta fixa"}${obs(f) ? ", " + obs(f) : ""}</small></div><b>${velho(f) ? "Preencher" : R(f.valor)}</b></div>`;
+  }).join("") + `<button class="link esq" data-ir="mes">Ver todas</button></div>`;
+}
+function inicio() {
+  const r = resumo(), u = reg[loc.ler("ultimo", "")];
+  const g = DEMO ? "Demonstração" : { ok: "Guardado no Google Drive", indo: "Guardando…", erro: "Não consegui guardar no Drive. Está salvo neste aparelho" }[estado];
+  const avisos = (naTela().some(velho) ? `<button class="pag" data-ir="mes"><span>Falta preencher valor de ${MESES[new Date().getMonth()]}</span><b>Ver</b></button>` : "") +
+    (chegou ? `<button class="pag" data-ir="lista"><span>Chegou uma lista de lançamentos</span><b>Ver</b></button>` : "");
+  const pe = `${u && !u.del ? `<div class="ult"><span>${esc(u.cat)} ${R(u.valor)}${u.parc > 1 ? ` em ${u.parc}×` : ""}${nomePag(u) ? " · " + esc(nomePag(u)) : ""}</span><button class="link" data-desfazer>Desfazer</button></div>` : ""}
+    ${g ? `<div class="m drive">${g}</div>` : `<button class="link drive" data-entrar>Entrar no Google para guardar</button>`}`;
+  if (!r.entra) return `<div class="tela centro">${tri()}${avisos}<div class="meio m">Para começar, diga quanto entra por mês</div><button class="cheio" data-ir="mes">Começar</button>${pe}</div>`;
+  const p = r.cada && r.cada[quem - 1];
+  const circulo = !p ? anel((r.sobra < 0 ? "Vai faltar" : "Vai sobrar") + " em " + MESES[new Date().getMonth()], r.sobra, r.sobra < 0, r.sobra >= 0 ? porDia(r.sobra, true) : "")
+    : p.sobra < 0 ? anel(`${esc(p.nome)}, falta`, p.sobra, true, "") : anel(`${esc(p.nome)} pode gastar`, p.livre, false, porDia(p.livre, true));
+  const botoes = !r.cada ? "" : `<div class="pts" role="group" aria-label="De quem">${["Os dois", ...r.cada.map(x => x.nome)].map((n, i) => `<button data-quem="${i}" aria-pressed="${i === (p ? quem : 0)}" class="${i && r.cada[i - 1].sobra < 0 ? "falta" : ""}">${esc(n)}</button>`).join("")}</div>`;
+  return `<div class="tela ini">${tri()}${avisos}<div class="colunas"><div class="col">${circulo}${botoes}${p && p.sobra >= 0 && p.livre < p.sobra ? `<p class="m cobre">já cobrindo a falta de ${esc(p.cobre)}</p>` : ""}
+    ${r.fatura ? `<div class="cx"><p class="m">Cartão para pagar em ${nomeMes(mesMais(hoje().slice(0, 7), 1))}</p><strong class="v">${R(r.fatura)}</strong></div>` : ""}${pe}</div>
+    <div class="col">${grafico()}${maiores()}</div></div></div>`;
+}
+function folha() {
+  const v = centavos(dig || "0"), pg = pagAtual(), num = "R$ " + (dig ? dig.replace(/^\d+/, x => Number(x).toLocaleString("pt-BR")) : "0");
+  return `<button class="link fecha" data-ir="inicio">Fechar</button>
+    <div class="num ${num.length > 10 ? "longo" : ""}" aria-live="polite">${esc(num)}</div>
+    <button class="pag" data-pag><span>${esc(nomePag(pg))}</span><b>Trocar</b></button>
+    ${pg.forma !== "credito" ? "" : `<div class="parc">${parc > 1
+      ? `<button data-parc="-1" aria-label="Menos parcelas">−</button><span aria-live="polite">${parc}× de ${R(parcela(v, parc, 1))}</span><button data-parc="1" aria-label="Mais parcelas" ${parc > 23 ? "disabled" : ""}>+</button>`
+      : `<button class="link" data-parc="1">Parcelado?</button>`}</div>`}
+    ${eu() ? `<div class="tres">${[eu(), "nos", outra().id].map(d => `<button class="op" data-de="${d}" aria-pressed="${(de || eu()) === d}">${esc(nomeDono(d))}</button>`).join("")}</div>` : ""}
+    <div class="tec">${["1", "2", "3", "4", "5", "6", "7", "8", "9", ",", "0", "⌫"].map(k => `<button data-tecla="${k}" ${k === "⌫" ? 'aria-label="Apagar"' : ""}>${k}</button>`).join("")}</div>
+    <div class="m dica">${v ? "Toque em uma e já salva" : "Digite o valor"}</div>
+    <div class="cats">${CATS.map((c, i) => `<button data-cat="${c}" ${v ? "" : "disabled"}>${bola(c, CORES[i])}${c}</button>`).join("")}</div>`;
+}
 function render() {
   if (tela === "futuro" && document.activeElement && ["simV", "diaV"].includes(document.activeElement.id)) return;   // não apaga o que a pessoa está digitando
   const a = $("app");
   if (pessoas().length === 2 && !eu()) {
-    a.innerHTML = `<div class="meio"><h2 style="text-align:center;font-size:24px">Este celular é de quem?</h2>${pessoas().map(p => `<button class="cheio" data-sou="${p.id}" style="margin-top:14px">${esc(p.nome)}</button>`).join("")}</div>`;
-  } else if (tela === "gastei") {
-    const v = centavos(dig || "0"), pg = pagAtual();
-    a.innerHTML = `<button class="link topo" data-ir="inicio">‹ Voltar</button><div class="m">Quanto?</div>
-      <div class="num" aria-live="polite">R$ ${esc(dig ? dig.replace(/^\d+/, x => Number(x).toLocaleString("pt-BR")) : "0")}</div>
-      <button class="pag" data-pag><span>${esc(nomePag(pg))}</span><b>Trocar</b></button>
-      ${pg.forma !== "credito" ? "" : `<div class="parc">${parc > 1
-        ? `<button data-parc="-1" aria-label="Menos parcelas">−</button><span aria-live="polite">${parc}× de ${R(parcela(v, parc, 1))}</span><button data-parc="1" aria-label="Mais parcelas" ${parc > 23 ? "disabled" : ""}>+</button>`
-        : `<button class="link" data-parc="1">Parcelado?</button>`}</div>`}
-      ${eu() ? `<div class="tres">${[eu(), "nos", outra().id].map(d => `<button class="op" data-de="${d}" aria-pressed="${(de || eu()) === d}">${esc(nomeDono(d))}</button>`).join("")}</div>` : ""}
-      <div class="m dica">${v ? "Toque em uma e já salva" : "Digite o valor"}</div>
-      <div class="cats">${CATS.map(c => `<button data-cat="${c}" ${v ? "" : "disabled"}>${c}</button>`).join("")}</div>
-      <div class="tec">${["1", "2", "3", "4", "5", "6", "7", "8", "9", ",", "0", "⌫"].map(k => `<button data-tecla="${k}" ${k === "⌫" ? 'aria-label="Apagar"' : ""}>${k}</button>`).join("")}</div>`;
-  } else if (tela === "lista" && chegou) {
+    menu = false; $("menu").hidden = $("fab").hidden = $("folha").hidden = true; $("raiz").classList.remove("comfab"); travas();
+    a.innerHTML = `<div class="tela centro"><h2 style="text-align:center;font-size:24px">Este celular é de quem?</h2>${pessoas().map(p => `<button class="cheio" data-sou="${p.id}">${esc(p.nome)}</button>`).join("")}</div>`;
+    return;
+  }
+  const lanca = tela === "gastei";
+  const base = lanca || tela === "lista" && !chegou || tela === "separar" && !eu() ? "inicio" : tela;
+  const fab = !lanca && TELAS.some(t => t[0] === base) && !!resumo().entra;
+  $("menu").hidden = false; pintaMenu(base);
+  if (base === "inicio") {
+    a.innerHTML = inicio();
+  } else if (base === "lista") {
     const m = hoje().slice(0, 7), troca = {}, l = novos(chegou.lista, troca), lig = ligar(chegou.lista, troca), antes = resumo().sobra, aqui = reg;
     reg = comLista(); const depois = resumo().sobra; reg = aqui;
     const S = v => (v < 0 ? "Vai faltar " : "Vai sobrar ") + R(Math.abs(v));
-    const bloco = (t, x, val) => !x.length ? "" : `<h2>${t}</h2>` + x.map(r => `<div class="lin"><span>${esc(r.nome || r.desc || r.cat)}${r.parc ? ` <i>${r.parc}×</i>` : r.data ? ` <i>${r.data.slice(8)}/${r.data.slice(5, 7)}</i>` : obs(r) ? ` <i>${obs(r)}</i>` : ""}</span><b>${R(val(r))}</b></div>`).join("");
+    const bloco = (t, x, val) => !x.length ? "" : `<div class="cx"><h2>${t}</h2>` + x.map(r => `<div class="lin"><span>${esc(r.nome || r.desc || r.cat)}${r.parc ? ` <i>${r.parc}×</i>` : r.data ? ` <i>${r.data.slice(8)}/${r.data.slice(5, 7)}</i>` : obs(r) ? ` <i>${obs(r)}</i>` : ""}</span><b>${R(val(r))}</b></div>`).join("") + "</div>";
     const g = l.filter(r => r.tipo === "gasto").sort((x, y) => y.data.localeCompare(x.data)), v = r => r.valor;
-    a.innerHTML = `<button class="link topo" data-ir="inicio">‹ Voltar</button><h2>Lista para colocar no Gastei</h2>
-      <div class="m" style="text-align:left">Hoje: ${S(antes)}<br>Com a lista: <strong>${S(depois)}</strong></div>
-      <button class="cheio" data-colocar style="margin:16px 0 4px">Colocar no Gastei</button>` +
+    a.innerHTML = `<div class="tela">${tri()}<button class="link topo" data-ir="inicio">‹ Voltar</button><h2>Lista para colocar no Gastei</h2>
+      <div class="m">Hoje: ${S(antes)}<br>Com a lista: <strong>${S(depois)}</strong></div>
+      <button class="cheio" data-colocar>Colocar no Gastei</button>` +
       bloco("Vão aparecer também no cartão", lig, v) + bloco("Entra", l.filter(r => r.lado === "entra"), v) + bloco("Sai todo mês", l.filter(r => r.lado === "sai"), v) +
       bloco("Parcelas (valor por mês)", g.filter(r => r.parc), r => parcela(r.valor, r.parc, 1)) +
-      bloco("Gastos deste mês", g.filter(r => !r.parc && r.data.slice(0, 7) === m), v) + bloco("Gastos de outros meses", g.filter(r => !r.parc && r.data.slice(0, 7) !== m), v);
-  } else if (tela === "cartoes") {
+      bloco("Gastos deste mês", g.filter(r => !r.parc && r.data.slice(0, 7) === m), v) + bloco("Gastos de outros meses", g.filter(r => !r.parc && r.data.slice(0, 7) !== m), v) + "</div>";
+  } else if (base === "cartoes") {
     const m = hoje().slice(0, 7), [ay, am] = m.split("-").map(Number);
-    a.innerHTML = `<button class="link topo" data-ir="inicio">‹ Voltar</button><h2>Crédito em ${MESES[am - 1]}</h2><div class="m" style="text-align:left">Sai da conta em ${nomeMes(mesMais(m, 1))}</div>` + (vivos("cartao").map(c => {
+    a.innerHTML = `<div class="tela">${tri()}<h2>Crédito em ${MESES[am - 1]}</h2><div class="m">Sai da conta em ${nomeMes(mesMais(m, 1))}</div>` + (vivos("cartao").map(c => {
       const l = vivos("gasto").filter(g => g.cartao === c.id && noMes(g, m)).sort((x, y) => y.data.localeCompare(x.data) || y.upd - x.upd);
       const fx = vivos("fixo").filter(f => f.lado === "sai" && f.cartao === c.id), deb = l.filter(g => g.forma === "debito").reduce((s, g) => s + noMes(g, m), 0);
       const total = l.reduce((s, g) => s + noMes(g, m), 0) - deb + soma(fx), ab = aberto === c.id;
-      return `<button class="lin" data-abrir="${esc(c.id)}" aria-expanded="${ab}"><span>${esc(c.nome)} <i>${ab ? "▴" : "▾"}</i></span><b>${R(total)}</b></button>` + (!ab ? "" : `<div class="itens">${fx.map(f => `<div><span>${esc(f.nome)} · todo mês</span><span>${R(f.valor)}</span></div>`).join("")}${l.map(g => {
+      return `<div class="cx"><button class="lin" data-abrir="${esc(c.id)}" aria-expanded="${ab}"><span>${esc(c.nome)} <i>${ab ? "▴" : "▾"}</i></span><b>${R(total)}</b></button>` + (!ab ? "" : `<div class="itens">${fx.map(f => `<div><span>${esc(f.nome)} · todo mês</span><span>${R(f.valor)}</span></div>`).join("")}${l.map(g => {
         const [y, mm, d] = g.data.split("-").map(Number), k = (ay - y) * 12 + am - mm + 1;
         return `<div><span>${p2(d)}/${p2(mm)} ${esc(g.desc || g.cat)}${g.parc > 1 ? ` ${k}/${g.parc}` : ""}${g.forma === "debito" ? " · débito" : ""}</span><span>${R(noMes(g, m))}</span></div>`;
-      }).join("")}${deb ? `<div><b>Débito, fora do total</b><b>${R(deb)}</b></div>` : ""}${l.length || fx.length ? "" : "Nada neste mês"}</div>`);
-    }).join("") || `<div class="m" style="text-align:left;margin-top:12px">Nenhum cartão ainda. Para adicionar, toque em + Gastei e depois em Trocar.</div>`);
-  } else if (tela === "separar" && eu()) {
+      }).join("")}${deb ? `<div><b>Débito, fora do total</b><b>${R(deb)}</b></div>` : ""}${l.length || fx.length ? "" : "Nada neste mês"}</div>`) + "</div>";
+    }).join("") || `<div class="cx m">Nenhum cartão ainda. Para adicionar, toque em + Gastei e depois em Trocar.</div>`) + "</div>";
+  } else if (base === "separar") {
     const m = hoje().slice(0, 7), fx = naTela(), fim = g => { const [y, mm] = g.data.split("-").map(Number), k = y * 12 + mm - 2 + (g.parc || 1); return Math.floor(k / 12) + "-" + p2(k % 12 + 1); };
     const gs = vivos("gasto").filter(g => fim(g) >= m).sort((x, y) => y.data.localeCompare(x.data) || x.id.localeCompare(y.id));
-    const bloco = (t, l, nome, val) => !l.length ? "" : `<h2>${t}</h2>` + l.map(r => `<button class="lin" data-troca="${esc(r.id)}"><span>${esc(nome(r))} <i>${R(val(r))}</i></span>${selo(r)}</button>`).join("");
+    const bloco = (t, l, nome, val) => !l.length ? "" : `<div class="cx"><h2>${t}</h2>` + l.map(r => `<button class="lin" data-troca="${esc(r.id)}"><span>${esc(nome(r))} <i>${R(val(r))}</i></span>${selo(r)}</button>`).join("") + "</div>";
     const pc = Math.round(cota(eu()) * 100), falta = pessoas().filter(p => !renda(p.id));
-    a.innerHTML = `<button class="link topo" data-ir="mes">‹ Voltar</button><h2>De quem é cada um</h2>
-      <div class="m" style="text-align:left">Toque para trocar.<br>${falta.length ? `Falta cadastrar quanto entra para ${esc(falta.map(p => p.nome).join(" e "))}. Sem isso, a divisão do Nosso não está certa.` : `Nosso, conforme a renda: você paga ${pc}% e ${esc(outra().nome)} ${100 - pc}%.`}</div>` +
+    a.innerHTML = `<div class="tela">${tri()}<button class="link topo" data-ir="mes">‹ Voltar</button><h2>De quem é cada um</h2>
+      <div class="m">Toque para trocar.<br>${falta.length ? `Falta cadastrar quanto entra para ${esc(falta.map(p => p.nome).join(" e "))}. Sem isso, a divisão do Nosso não está certa.` : `Nosso, conforme a renda: você paga ${pc}% e ${esc(outra().nome)} ${100 - pc}%.`}</div>` +
       bloco("Entra", fx.filter(f => f.lado === "entra"), f => f.nome + (obs(f) ? ", " + obs(f) : ""), f => f.valor) + bloco("Sai todo mês", fx.filter(f => f.lado === "sai"), f => f.nome, f => f.valor) +
       bloco("Gastos", gs, g => g.data.slice(8) + "/" + g.data.slice(5, 7) + " " + (g.desc || g.cat) + (g.parc ? " " + g.parc + "×" : ""), g => parcela(g.valor, g.parc || 1, 0)) +
-      `<button class="link esq" data-nomes>Mudar nomes</button><button class="link esq" data-sou="${outra().id}">Este celular é de ${esc(outra().nome)}</button>`;
-  } else if (tela === "futuro") {
+      `<button class="link esq" data-nomes>Mudar nomes</button><button class="link esq" data-sou="${outra().id}">Este celular é de ${esc(outra().nome)}</button></div>`;
+  } else if (base === "futuro") {
     const l = [...Array(12)].map((_, i) => futuro(i + 1)), muda = vivos("fixo").filter(f => f.lado === "entra" && f.varia).map(f => f.nome);
     const it = (n, v) => v ? `<div><span>${n}</span><span>${R(v)}</span></div>` : "";
-    a.innerHTML = `<button class="link topo" data-ir="inicio">‹ Voltar</button><h2>Quero comprar parcelado</h2>
+    a.innerHTML = `<div class="tela">${tri()}<div class="cx"><h2>Quero comprar parcelado</h2>
       <label class="campo"><span>Valor da compra</span><input id="simV" inputmode="decimal" autocomplete="off" placeholder="1000" value="${esc(sim)}"></label>
-      <div class="cabe" id="simR" aria-live="polite">${simular(centavos(sim || "0"))}</div>
-      <h2>Próximos meses</h2>
+      <div class="cabe" id="simR" aria-live="polite">${simular(centavos(sim || "0"))}</div></div>
+      <div class="cx"><h2>Próximos meses</h2>
       <label class="campo"><span>Reserva do dia a dia, por mês</span><input id="diaV" inputmode="decimal" autocomplete="off" value="${(diaADia() / 100).toFixed(2).replace(".", ",")}"></label>
-      <div class="m" style="text-align:left">Mercado, comer fora, transporte e outros.${muda.length ? ` Não conta renda que muda todo mês: ${esc(muda.join(", "))}.` : ""}</div>` +
+      <div class="m">Mercado, comer fora, transporte e outros.${muda.length ? ` Não conta renda que muda todo mês: ${esc(muda.join(", "))}.` : ""}</div>` +
       l.map(x => { const ab = aberto === x.m; return `<button class="lin" data-abrir="${x.m}" aria-expanded="${ab}"><span>${nomeMes(x.m)} <i>${ab ? "▴" : "▾"}<br>já tem ${R(x.ja)}</i></span><b class="${x.livre < 0 ? "falta" : ""}">${x.livre < 0 ? "falta " : "livre "}${R(Math.abs(x.livre))}</b></button>` + (!ab ? "" :
-        `<div class="itens">${it("Contas de todo mês", x.contas)}${it("Contas no cartão", x.fcart)}${it("Compras à vista já feitas", x.vista)}${x.parcelas.map(p => it(`${esc(p.nome)} ${p.k}/${p.n}`, p.valor)).join("")}${it("Reserva do dia a dia", x.reserva)}</div>`); }).join("");
-  } else if (tela === "mes") {
-    const lado = (l, t) => `<h2>${t}</h2>` + naTela().filter(f => f.lado === l).map(f => `<button class="lin" data-fixo="${esc(f.id)}"><span>${esc(f.nome)}${obs(f) ? ` <i>${obs(f)}</i>` : ""}${eu() ? " " + selo(f) : ""}</span><b>${velho(f) ? "Preencher" : R(f.valor)}</b></button>`).join("") +
-      `<button class="link esq" data-novo="${l}">+ Adicionar</button>`;
-    a.innerHTML = `<button class="link topo" data-ir="inicio">‹ Voltar</button>` + lado("entra", "Entra") + lado("sai", "Sai todo mês") +
-      (eu() ? `<button class="link esq" data-ir="separar" style="margin-top:22px">De quem é cada gasto</button>` : `<button class="link esq" data-nomes style="margin-top:22px">Separar por pessoa</button>`) +
-      (arq ? (meu ? `<button class="link esq" data-junto style="margin-top:22px">Usar junto com outra pessoa</button>` : `<div class="m" style="margin-top:28px;text-align:left">Controle usado por vocês dois</div>`) : "") +
-      (loc.ler("recusados", []).length ? `<button class="link esq" data-aceitar>Ver convite recusado</button>` : "");
+        `<div class="itens">${it("Contas de todo mês", x.contas)}${it("Contas no cartão", x.fcart)}${it("Compras à vista já feitas", x.vista)}${x.parcelas.map(p => it(`${esc(p.nome)} ${p.k}/${p.n}`, p.valor)).join("")}${it("Reserva do dia a dia", x.reserva)}</div>`); }).join("") + "</div></div>";
+  } else if (base === "mes") {
+    const lado = (l, t) => `<div class="cx"><h2>${t}</h2>` + naTela().filter(f => f.lado === l).map(f => `<button class="lin" data-fixo="${esc(f.id)}"><span>${esc(f.nome)}${obs(f) ? ` <i>${obs(f)}</i>` : ""}${eu() ? " " + selo(f) : ""}</span><b>${velho(f) ? "Preencher" : R(f.valor)}</b></button>`).join("") +
+      `<button class="link esq" data-novo="${l}">+ Adicionar</button></div>`;
+    a.innerHTML = `<div class="tela">${tri()}<h2>Todo mês</h2>` + lado("entra", "Entra") + lado("sai", "Sai todo mês") +
+      (eu() ? `<button class="link esq" data-ir="separar">De quem é cada gasto</button>` : `<button class="link esq" data-nomes>Separar por pessoa</button>`) +
+      (arq ? (meu ? `<button class="link esq" data-junto>Usar junto com outra pessoa</button>` : `<div class="m">Controle usado por vocês dois</div>`) : "") +
+      (loc.ler("recusados", []).length ? `<button class="link esq" data-aceitar>Ver convite recusado</button>` : "") + "</div>";
+  }
+  $("fab").hidden = !fab; $("raiz").classList.toggle("comfab", fab);
+  const f = document.querySelector(".folha");
+  if (lanca) {
+    const abriu = $("folha").hidden, k = f.contains(document.activeElement) && [...document.activeElement.attributes].find(x => /^data-/.test(x.name));
+    menu = false; f.innerHTML = folha(); $("folha").hidden = false; travas();
+    if (abriu) f.focus({ preventScroll: true });
+    else if (k) refocar(`.folha [${k.name}="${CSS.escape(k.value)}"]`);
   } else {
-    const r = resumo(), u = reg[loc.ler("ultimo", "")], txt = R(Math.abs(r.sobra));
-    const g = DEMO ? "Demonstração" : { ok: "Guardado no Google Drive", indo: "Guardando…", erro: "Não consegui guardar no Drive. Está salvo neste aparelho" }[estado];
-    a.innerHTML = `<div class="meio">` + (r.entra
-      ? `<div class="m">${r.sobra < 0 ? "Vai faltar" : "Vai sobrar"} em ${MESES[new Date().getMonth()]}</div><div class="num ${r.sobra < 0 ? "falta" : ""} ${txt.length > 11 ? "longo" : ""}">${txt}</div>${r.cada ? `<div class="cada">${r.cada.map(p => `<div><span>${esc(p.nome)}</span><span>${p.sobra < 0 ? `falta <b class="falta">${R(-p.sobra)}</b>` : `pode gastar <b>${R(p.livre)}</b><small>${p.livre < p.sobra ? "já cobrindo a falta de " + esc(p.cobre) + "<br>" : ""}${porDia(p.livre, true)}</small>`}</span></div>`).join("")}</div>` : r.sobra >= 0 ? `<div class="m">${porDia(r.sobra)}</div>` : ""}${r.fatura ? `<div class="m" style="margin-top:14px">Cartão para pagar em ${nomeMes(mesMais(hoje().slice(0, 7), 1))}: <strong>${R(r.fatura)}</strong></div>` : ""}`
-      : `<div class="m">Para começar, diga quanto entra por mês</div>`) + `</div>
-      ${naTela().some(velho) ? `<button class="pag" data-ir="mes"><span>Falta preencher valor de ${MESES[new Date().getMonth()]}</span><b>Ver</b></button>` : ""}
-      ${chegou ? `<button class="pag" data-ir="lista"><span>Chegou uma lista de lançamentos</span><b>Ver</b></button>` : ""}
-      <div class="ult">${u && !u.del ? `<span>${esc(u.cat)} ${R(u.valor)}${u.parc > 1 ? ` em ${u.parc}×` : ""}${nomePag(u) ? " · " + esc(nomePag(u)) : ""}</span><button class="link" data-desfazer>Desfazer</button>` : ""}</div>
-      ${r.entra ? `<button class="cheio" data-ir="gastei">+ Gastei</button><div class="duo"><button class="link" data-ir="mes">Todo mês</button><button class="link" data-ir="cartoes">Cartões</button><button class="link" data-ir="futuro">Próximos meses</button></div>` : `<button class="cheio" data-ir="mes">Começar</button>`}
-      ${g ? `<div class="m" style="font-size:15px">${g}</div>` : `<button class="link" style="font-size:15px" data-entrar>Entrar no Google para guardar</button>`}`;
+    const fechou = !$("folha").hidden;
+    $("folha").hidden = true; f.innerHTML = ""; travas();
+    if (fechou && fab) $("fab").focus({ preventScroll: true });
   }
 }
 $("app").addEventListener("input", e => { if (e.target.id === "simV") { sim = e.target.value; $("simR").innerHTML = simular(centavos(sim || "0")); } });
@@ -265,10 +340,18 @@ function abrirFixo(f) {
   $("erro").hidden = true; $("tirar").hidden = !f.id;
   $("dlg").showModal();
 }
-$("app").addEventListener("click", e => {
+$("raiz").addEventListener("click", e => {
   const b = e.target.closest("button"); if (!b) return;
   const d = b.dataset;
-  if (d.abrir) { if (document.activeElement) document.activeElement.blur(); aberto = aberto === d.abrir ? "" : d.abrir; render(); }
+  if (d.ir === "gastei" && Date.now() - salvou < 600) return;   // segundo toque sem querer logo depois de salvar
+  if (b.classList.contains("veu") && Date.now() - abriuEm < 500) return;   // duplo clique no + Gastei não fecha a folha
+  if (d.ir === "gastei") abriuEm = Date.now();
+  if ("menu" in d) abrirMenu(true);
+  else if ("fechamenu" in d) abrirMenu(false);
+  else if ("encolher" in d) { loc.gravar("enc", !loc.ler("enc", false)); pintaMenu(tela); refocar("[data-encolher]"); }
+  else if (d.quem) { quem = Number(d.quem); render(); refocar(`[data-quem="${quem}"]`); }
+  else if (d.bar) { bar = Number(d.bar); render(); refocar(`[data-bar="${bar}"]`); }
+  else if (d.abrir) { if (document.activeElement) document.activeElement.blur(); aberto = aberto === d.abrir ? "" : d.abrir; render(); }
   else if (d.sou) { loc.gravar("eu", d.sou); tela = "inicio"; de = ""; render(); }
   else if (d.de) { de = d.de; render(); }
   else if (d.troca) {
@@ -277,7 +360,7 @@ $("app").addEventListener("click", e => {
     const f = [...document.querySelectorAll("[data-troca]")].find(x => x.dataset.troca === d.troca); if (f) f.focus({ preventScroll: true });
   }
   else if ("nomes" in d) { const p = pessoas(); $("n1").value = p[0] ? p[0].nome : ""; $("n2").value = p[1] ? p[1].nome : ""; $("peD").hidden = !!p.length; $("n1").parentNode.firstChild.data = p.length ? "Primeira pessoa" : "Seu nome"; $("n2").parentNode.firstChild.data = p.length ? "Segunda pessoa" : "Nome da outra pessoa"; $("pe").showModal(); }
-  else if (d.ir) { tela = d.ir; de = ""; $("app").scrollTop = 0; aberto = ""; dig = ""; parc = 1; render(); }
+  else if (d.ir) { menu = false; tela = d.ir; de = ""; $("app").scrollTop = 0; aberto = ""; dig = ""; parc = 1; render(); }
   else if (d.tecla) tecla(d.tecla);
   else if ("colocar" in d) {
     reg = comLista(); chegou = null; tela = "inicio";
@@ -290,7 +373,7 @@ $("app").addEventListener("click", e => {
     const id = "g-" + crypto.randomUUID();
     loc.gravar("ultimo", id);
     gravar({ id, tipo: "gasto", valor: centavos(dig), data: hoje(), cat: d.cat, ...pagAtual(), ...(parc > 1 ? { parc } : {}), ...(eu() ? { de: de || eu() } : {}) });
-    dig = ""; de = ""; parc = 1; tela = "inicio"; render();
+    dig = ""; de = ""; parc = 1; tela = "inicio"; salvou = Date.now(); render();
   }
   else if (d.novo) abrirFixo({ lado: d.novo });
   else if (d.fixo) abrirFixo(reg[d.fixo]);
@@ -310,7 +393,13 @@ $("form").addEventListener("submit", e => {
 function fecharEdit() { $("dlg").close(); render(); if (edit.tipo === "cartao") abrirPag(); }
 $("cancelar").onclick = fecharEdit;
 $("tirar").onclick = () => { if (confirm("Remover " + edit.nome + "?")) { gravar({ ...edit, del: true }); fecharEdit(); } };
+matchMedia("(max-width:700px)").addEventListener("change", () => { menu = false; travas(); });
 document.addEventListener("keydown", e => {
+  if (e.key === "Escape" && !document.querySelector("dialog[open]")) {
+    if (menu) abrirMenu(false);
+    else if (tela === "gastei") { tela = "inicio"; dig = ""; de = ""; parc = 1; render(); }
+    return;
+  }
   if (tela !== "gastei" || document.querySelector("dialog[open]") || e.ctrlKey || e.metaKey || e.altKey) return;
   const k = e.key === "Backspace" ? "⌫" : e.key === "." ? "," : e.key;
   if (/^[\d,⌫]$/.test(k)) { e.preventDefault(); tecla(k); }
