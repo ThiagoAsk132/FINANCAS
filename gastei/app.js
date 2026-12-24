@@ -25,6 +25,15 @@ const naTela = () => { const m = hoje().slice(0, 7); return vivos("fixo").filter
 const obs = f => velho(f) ? (f.lado === "sai" ? "valor de " + nomeMes(f.mes) : "falta preencher") : f.varia ? "muda todo mês" : f.mes ? "só em " + nomeMes(f.mes) : "";
 const nomeMes = m => MESES[Number(m.slice(5, 7)) - 1];
 const soma = l => l.reduce((s, r) => s + r.valor, 0);
+// Metas de guardar: são saídas "só em um mês" (as que se chamam Guardar... ou marcadas com guarda), por isso já descontam do que sobra.
+// Depois de marcar quanto guardou (feito), valor vira o que saiu de verdade e a meta combinada fica em meta.
+const ehMeta = f => f.lado === "sai" && !!f.mes && !f.varia && !f.cartao && (f.guarda === true || /^guardar/.test(semAcento(f.nome)));
+const metas = () => vivos("fixo").filter(ehMeta).sort((a, b) => a.mes.localeCompare(b.mes) || a.id.localeCompare(b.id));
+const alvo = f => f.feito ? f.meta : f.valor;
+const metasDaLista = lista => lista.filter(r => r.guarda).map(r => {
+  const x = metas().find(f => f.mes === r.mes);
+  return x && alvo(x) !== r.valor ? { ...x, guarda: true, ...(x.feito ? { meta: r.valor } : { valor: r.valor }) } : null;
+}).filter(Boolean);
 // "1.234,56", "1234.56", "1.200" e "45" viram centavos; inválido = 0
 function centavos(s) {
   s = String(s).replace(/R\$|\s/g, "");
@@ -121,8 +130,10 @@ function limpar(r) {
   if (!r || !/^[\w-]{3,60}$/.test(r.id)) return null;
   const o = { id: r.id, tipo: r.tipo, ...(["nos", "p-1", "p-2"].includes(r.de) ? { de: r.de } : {}) };
   if (r.tipo === "cartao") return txt(r.nome, 30) ? { ...o, nome: txt(r.nome, 30) } : null;
-  if (!cent(r.valor)) return null;
-  if (r.tipo === "fixo") return ["entra", "sai"].includes(r.lado) && txt(r.nome, 30) ? { ...o, lado: r.lado, nome: txt(r.nome, 30), valor: r.valor, ...(/^20\d\d-(0[1-9]|1[0-2])$/.test(r.mes) ? { mes: r.mes, ...(r.varia === true ? { varia: true } : {}) } : {}), ...(r.cartao && r.lado === "sai" ? { cartao: String(r.cartao) } : {}) } : null;
+  const meta = r.tipo === "fixo" && r.guarda === true;
+  if (meta && !(r.lado === "sai" && !r.varia && /^20\d\d-(0[1-9]|1[0-2])$/.test(r.mes))) return null;
+  if (!cent(r.valor) && !(meta && r.valor === 0)) return null;
+  if (r.tipo === "fixo") return ["entra", "sai"].includes(r.lado) && txt(r.nome, 30) ? { ...o, lado: r.lado, nome: txt(r.nome, 30), valor: r.valor, ...(/^20\d\d-(0[1-9]|1[0-2])$/.test(r.mes) ? { mes: r.mes, ...(r.varia === true ? { varia: true } : {}) } : {}), ...(meta ? { guarda: true } : r.cartao && r.lado === "sai" ? { cartao: String(r.cartao) } : {}) } : null;
   if (r.tipo !== "gasto" || !/^20\d\d-(0[1-9]|1[0-2])-(0[1-9]|[12]\d|3[01])$/.test(r.data) || !CATS.includes(r.cat) || !["pix", "debito", "credito"].includes(r.forma)) return null;
   if (r.parc !== undefined && !(Number.isInteger(r.parc) && r.parc > 1 && r.parc < 100)) return null;
   return { ...o, valor: r.valor, data: r.data, cat: r.cat, forma: r.forma, ...(r.cartao ? { cartao: String(r.cartao) } : {}), ...(r.parc ? { parc: r.parc } : {}), ...(txt(r.desc, 40) ? { desc: txt(r.desc, 40) } : {}) };
@@ -138,6 +149,7 @@ function ligar(lista, troca) {
 function novos(lista, troca = {}) {
   const n = semAcento;
   const l = lista.filter(r => {
+    if (r.guarda) return !reg[r.id] && !metas().some(x => x.mes === r.mes);
     if (reg[r.id]) return false;
     const igual = r.tipo !== "gasto" && vivos(r.tipo).find(x => x.lado === r.lado && n(x.nome) === n(r.nome));
     if (igual) troca[r.id] = igual.id;
@@ -148,7 +160,7 @@ function novos(lista, troca = {}) {
 function comLista() {
   const upd = Date.now(), o = { ...reg };
   const troca = {}, l = novos(chegou.lista, troca);
-  for (const r of [...l, ...ligar(chegou.lista, troca)]) o[r.id] = { ...r, upd: Math.max(upd, ((o[r.id] && o[r.id].upd) || 0) + 1) };
+  for (const r of [...l, ...ligar(chegou.lista, troca), ...metasDaLista(chegou.lista)]) o[r.id] = { ...r, upd: Math.max(upd, ((o[r.id] && o[r.id].upd) || 0) + 1) };
   o["lote-" + chegou.id] = { id: "lote-" + chegou.id, tipo: "lote", upd };
   return o;
 }
@@ -275,8 +287,9 @@ async function abrirExtrato(arqs) {
   tela = "extrato"; menu = false; $("app").scrollTop = 0; render();
 }
 // ---------- só visual ----------
-let quem = 0, bar = 0, menu = false, salvou = 0, abriuEm = 0;   // nada disso é gravado
+let metaE = null, quem = 0, bar = 0, menu = false, salvou = 0, abriuEm = 0;   // nada disso é gravado
 const I = {
+  guardar: '<path d="M4 5h16v4H4zM5.5 9v9a2 2 0 0 0 2 2h9a2 2 0 0 0 2-2V9M12 12v5M9.5 14.5h5"/>',
   ajuda: '<circle cx="12" cy="12" r="9"/><path d="M9.5 9.5a2.5 2.5 0 1 1 3.5 2.3c-.7.3-1 .8-1 1.7M12 16.8v.1"/>',
   lanc: '<path d="M9 6h11M9 12h11M9 18h11"/><circle cx="4.5" cy="6" r="1"/><circle cx="4.5" cy="12" r="1"/><circle cx="4.5" cy="18" r="1"/>', inicio: '<path d="M3 11 12 4l9 7v9h-6v-6H9v6H3z"/>', entra: '<path d="M12 4v11M7 10.5l5 5 5-5M5 20h14"/>', sai: '<path d="M12 16V5M7 9.5l5-5 5 5M5 20h14"/>', cartoes: '<rect x="3" y="5" width="18" height="14" rx="3"/><path d="M3 10h18"/>', futuro: '<rect x="4" y="5" width="16" height="15" rx="3"/><path d="M4 10h16M8 3v4M16 3v4"/>', tri: '<path d="M4 7h16M4 12h16M4 17h16"/>', volta: '<path d="M14 6l-6 6 6 6"/>',
   Mercado: '<path d="M3 4h3l2 11h10l2-8H7"/><circle cx="9" cy="19" r="1.3"/><circle cx="17" cy="19" r="1.3"/>', "Comer fora": '<path d="M7 3v18M4 3v5a3 3 0 0 0 6 0V3M17 21V3c-3 2-3 8 0 10"/>', Transporte: '<path d="M4 16v-4l2-6h12l2 6v4zM4 12h16"/><circle cx="8" cy="17" r="1.6"/><circle cx="16" cy="17" r="1.6"/>', Casa: '<path d="M3 11 12 4l9 7v9H3z"/>', Outros: '<circle cx="5" cy="12" r="1"/><circle cx="12" cy="12" r="1"/><circle cx="19" cy="12" r="1"/>'
@@ -284,7 +297,7 @@ const I = {
 const CORES = ["#7fd1ff", "#ffc46b", "#c5b0ff", "#ff9f9f", "#b7c6da"];
 const svg = k => `<svg viewBox="0 0 24 24" aria-hidden="true">${I[k]}</svg>`;
 const bola = (k, cor) => `<span class="bola" style="--k:${cor}">${svg(k)}</span>`;
-const TELAS = [["inicio", "Início"], ["lanc", "Lançamentos"], ["entra", "Entradas"], ["sai", "Saídas"], ["cartoes", "Cartões"], ["futuro", "Próximos meses"], ["ajuda", "Como usar"]];
+const TELAS = [["inicio", "Início"], ["lanc", "Lançamentos"], ["entra", "Entradas"], ["sai", "Saídas"], ["cartoes", "Cartões"], ["guardar", "Guardar"], ["futuro", "Próximos meses"], ["ajuda", "Como usar"]];
 const tri = () => `<button class="tri" data-menu aria-label="Abrir menu" aria-controls="menu" aria-expanded="${menu}">${svg("tri")}Gastei</button>`;
 function pintaMenu(atual) {
   const enc = loc.ler("enc", false);
@@ -340,6 +353,22 @@ function inicio() {
   return `<div class="tela ini">${tri()}${avisos}${convite}<div class="colunas"><div class="col">${circulo}${botoes}${p && p.sobra >= 0 && p.livre < p.sobra ? `<p class="m cobre">já cobrindo a falta de ${esc(p.cobre)}</p>` : ""}
     ${r.fatura ? `<div class="cx"><p class="m">Cartão para pagar em ${nomeMes(mesMais(hoje().slice(0, 7), 1))}</p><strong class="v">${R(r.fatura)}</strong></div>` : ""}${cxTetos()}${pe}</div>
     <div class="col">${grafico()}${maiores()}</div></div></div>`;
+}
+function telaGuardar() {
+  const l = metas(), m = hoje().slice(0, 7), nome = f => nomeMes(f.mes) + (f.mes.slice(0, 4) === m.slice(0, 4) ? "" : " de " + f.mes.slice(0, 4));
+  const total = l.reduce((s, f) => s + alvo(f), 0), ja = soma(l.filter(f => f.feito)), vez = l.find(f => !f.feito && f.mes <= m), prox = l.find(f => !f.feito && f.mes > m);
+  const estado = f => f.feito ? (f.valor >= alvo(f) ? "guardaram " : "guardaram só ") + R(f.valor) : f.mes < m ? "falta marcar" : f.mes === m ? "é a deste mês" : "";
+  return `<div class="tela">${tri()}<div class="cx"><h2>Guardar</h2>` + (!l.length ? `<p class="m">Nenhuma meta ainda.</p>` :
+    `<div class="teto"><div><span>Já guardaram</span><b>${R(ja)}</b></div><i style="--p:${total ? Math.min(100, ja / total * 100) : 0}%;--k:var(--ac)"></i><small>meta de ${R(total)} até ${nome(l[l.length - 1])}</small></div>` +
+    (vez ? `<button class="cheio" data-meta="${esc(vez.id)}" style="margin-top:12px">Marcar ${nomeMes(vez.mes)}</button>` : prox ? `<p class="m">Próxima: ${nome(prox)}, ${R(alvo(prox))}</p>` : "")) + `</div>
+    <div class="cx"><h2>Meta de cada mês</h2>` + l.map(f => `<button class="lin" data-meta="${esc(f.id)}"><span>${nome(f)}${estado(f) ? ` <i>${estado(f)}</i>` : ""}</span><b>${R(alvo(f))}</b></button>`).join("") +
+    `<button class="link esq" data-novameta>+ Adicionar mês</button></div><div class="m">A meta já sai do Vai sobrar no mês dela. Toque em um mês para mudar a meta ou marcar quanto guardaram.</div></div>`;
+}
+function abrirMeta(f) {
+  metaE = f; const s = v => (v / 100).toFixed(2).replace(".", ",");
+  $("mtT").textContent = "Guardar em " + nomeMes(f.mes);
+  $("mtM").value = f.id ? s(alvo(f)) : ""; $("mtG").value = f.feito ? s(f.valor) : "";
+  $("mtE").hidden = true; $("mtA").hidden = !f.id; $("mt").showModal();
 }
 function cxTetos() {
   const m = hoje().slice(0, 7), l = tetos();
@@ -441,7 +470,7 @@ function render() {
   if (base === "inicio") {
     a.innerHTML = inicio();
   } else if (base === "lista") {
-    const m = hoje().slice(0, 7), troca = {}, l = novos(chegou.lista, troca), lig = ligar(chegou.lista, troca), antes = resumo().sobra, aqui = reg;
+    const m = hoje().slice(0, 7), troca = {}, l = novos(chegou.lista, troca), lig = ligar(chegou.lista, troca), mts = metasDaLista(chegou.lista), antes = resumo().sobra, aqui = reg;
     reg = comLista(); const depois = resumo().sobra; reg = aqui;
     const S = v => (v < 0 ? "Vai faltar " : "Vai sobrar ") + R(Math.abs(v));
     const bloco = (t, x, val) => !x.length ? "" : `<div class="cx"><h2>${t}</h2>` + x.map(r => `<div class="lin"><span>${esc(r.nome || r.desc || r.cat)}${r.parc ? ` <i>${r.parc}×</i>` : r.data ? ` <i>${r.data.slice(8)}/${r.data.slice(5, 7)}</i>` : obs(r) ? ` <i>${obs(r)}</i>` : ""}</span><b>${R(val(r))}</b></div>`).join("") + "</div>";
@@ -449,7 +478,7 @@ function render() {
     a.innerHTML = `<div class="tela">${tri()}<button class="link topo" data-ir="inicio">‹ Voltar</button><h2>Lista para colocar no Gastei</h2>
       <div class="m">Hoje: ${S(antes)}<br>Com a lista: <strong>${S(depois)}</strong></div>
       <button class="cheio" data-colocar>Colocar no Gastei</button>` +
-      bloco("Vão aparecer também no cartão", lig, v) + bloco("Entradas", l.filter(r => r.lado === "entra"), v) + bloco("Saídas", l.filter(r => r.lado === "sai"), v) +
+      bloco("Vão aparecer também no cartão", lig, v) + bloco("Metas de guardar que mudam", mts, alvo) + bloco("Entradas", l.filter(r => r.lado === "entra"), v) + bloco("Saídas", l.filter(r => r.lado === "sai"), v) +
       bloco("Parcelas (valor por mês)", g.filter(r => r.parc), r => parcela(r.valor, r.parc, 1)) +
       bloco("Gastos deste mês", g.filter(r => !r.parc && r.data.slice(0, 7) === m), v) + bloco("Gastos de outros meses", g.filter(r => !r.parc && r.data.slice(0, 7) !== m), v) + "</div>";
   } else if (base === "ajuda") {
@@ -462,6 +491,8 @@ function render() {
     a.innerHTML = telaPagar();
   } else if (base === "extrato") {
     a.innerHTML = telaExtrato();
+  } else if (base === "guardar") {
+    a.innerHTML = telaGuardar();
   } else if (base === "cartoes") {
     const m = hoje().slice(0, 7), [ay, am] = m.split("-").map(Number);
     a.innerHTML = `<div class="tela">${tri()}<h2>Crédito em ${MESES[am - 1]}</h2><div class="m">Sai da conta em ${nomeMes(mesMais(m, 1))}</div>` + (vivos("cartao").map(c => {
@@ -581,6 +612,8 @@ $("raiz").addEventListener("click", e => {
   else if ("filtro" in d) { catL = d.filtro; render(); refocar(`[data-filtro="${catL}"]`); }
   else if ("extrato" in d) { $("arqx").value = ""; $("arqx").click(); }
   else if ("tetos" in d) abrirTetos();
+  else if (d.meta) { if (reg[d.meta] && !reg[d.meta].del) abrirMeta(reg[d.meta]); else render(); }
+  else if ("novameta" in d) { const u = metas().pop(), m = hoje().slice(0, 7); abrirMeta({ mes: u && u.mes >= m ? mesMais(u.mes, 1) : m }); }
   else if (d.apaga) apagar(d.apaga);
   else if (d.mantem) { gravar({ id: idPar(d.mantem, d.com), tipo: "par", a: d.mantem, b: d.com }); render(); }
   else if ("voltar" in d) { if (reg[apagado]) gravar({ ...reg[apagado], del: false }); apagado = null; render(); }
@@ -613,8 +646,19 @@ $("form").addEventListener("submit", e => {
   const cartao = edit.tipo === "cartao", nome = $("nome").value.trim(), valor = centavos($("valor").value);
   if (!nome || !(cartao || valor)) { $("erro").textContent = nome ? "Digite um valor, como 1200 ou 89,90." : "Digite um nome."; $("erro").hidden = false; return; }
   if (cartao) { gravar({ id: edit.id || "c-" + crypto.randomUUID(), tipo: "cartao", nome }); fecharEdit(); return; }
-  gravar({ id: edit.id || "f-" + crypto.randomUUID(), tipo: "fixo", lado: edit.lado, nome, valor, ...({ varia: { varia: true, mes: hoje().slice(0, 7) }, so: { mes: edit.varia ? hoje().slice(0, 7) : edit.mes || hoje().slice(0, 7) } }[$("fmes").value] || {}), ...($("fcart").value && edit.lado === "sai" ? { cartao: $("fcart").value } : {}), ...(edit.id ? (edit.de ? { de: edit.de } : {}) : eu() ? { de: eu() } : {}) });
+  gravar({ id: edit.id || "f-" + crypto.randomUUID(), tipo: "fixo", lado: edit.lado, nome, valor, ...({ varia: { varia: true, mes: hoje().slice(0, 7) }, so: { mes: edit.varia ? hoje().slice(0, 7) : edit.mes || hoje().slice(0, 7) } }[$("fmes").value] || {}), ...($("fcart").value && edit.lado === "sai" ? { cartao: $("fcart").value } : {}), ...(edit.guarda && $("fmes").value === "so" ? { guarda: true, ...(edit.feito ? { feito: true, meta: edit.meta } : {}) } : {}), ...(edit.id ? (edit.de ? { de: edit.de } : {}) : eu() ? { de: eu() } : {}) });
   $("dlg").close(); render();
+});
+$("mtX").onclick = () => $("mt").close();
+$("mtA").onclick = () => { if (confirm("Remover a meta de " + nomeMes(metaE.mes) + "?")) { gravar({ ...reg[metaE.id], del: true }); $("mt").close(); render(); } };
+$("mtForm").addEventListener("submit", e => {
+  e.preventDefault();
+  // vazio = null; zero vale (mês sem meta ou em que não deu para guardar); inválido = -1
+  const ler = i => { const s = $(i).value.trim(); return !s ? null : centavos(s) || (/^(0+([.,]0{0,2})?)$/.test(s) ? 0 : -1); }, meta = ler("mtM"), ja = ler("mtG");
+  if (meta === null || meta < 0 || ja !== null && ja < 0) { $("mtE").textContent = meta === null ? "Digite a meta do mês. Pode ser 0." : "Confira o valor, como 300 ou 89,90."; $("mtE").hidden = false; return; }
+  const { feito: _f, meta: _m, ...r } = metaE.id ? reg[metaE.id] : { id: "f-" + crypto.randomUUID(), tipo: "fixo", lado: "sai", nome: "Guardar dinheiro", mes: metaE.mes, ...(eu() ? { de: "nos" } : {}) };
+  gravar({ ...r, guarda: true, ...(ja === null ? { valor: meta } : { valor: ja, meta, feito: true }) });
+  $("mt").close(); render();
 });
 function fecharEdit() { $("dlg").close(); render(); if (edit.tipo === "cartao") abrirPag(); }
 function apagar(id) { if (reg[id]) gravar({ ...reg[id], del: true }); if (loc.ler("ultimo", "") === id) loc.apagar("ultimo"); apagado = id; render(); }

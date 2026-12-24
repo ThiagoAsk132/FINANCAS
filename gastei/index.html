@@ -232,6 +232,14 @@ input::placeholder{color:#7d798a}
 <button class="cheio">Salvar</button>
 <div class="dir"><button type="button" class="link" id="ttX">Cancelar</button></div>
 </form></dialog>
+<dialog id="mt" aria-labelledby="mtT"><form id="mtForm" novalidate>
+<h2 id="mtT"></h2>
+<label>Meta do mês<input id="mtM" inputmode="decimal" autocomplete="off" placeholder="0,00"></label>
+<label>Quanto já guardaram<input id="mtG" inputmode="decimal" autocomplete="off" placeholder="vazio = ainda não"></label>
+<p id="mtE" class="erro" role="alert" hidden></p>
+<button class="cheio">Salvar</button>
+<div class="dir"><button type="button" class="link" id="mtX">Cancelar</button><button type="button" class="link tira" id="mtA">Remover</button></div>
+</form></dialog>
 <input id="arqx" type="file" multiple hidden aria-label="Arquivo do banco">
 <dialog id="jt" aria-labelledby="jtT"><form id="jtForm" novalidate>
 <h2 id="jtT">Usar junto</h2>
