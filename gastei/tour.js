@@ -13,7 +13,7 @@ const veja = (a, t) => ({ tipo: "veja", a, t }), toque = (a, t, ok) => ({ tipo: 
 const irPara = (tela, nome) => [{ ...toque(".tri", "Toque nos três riscos para abrir o menu."), se: () => visivel(q(".tri")) }, toque(`#menu [data-ir="${tela}"]`, `Toque em ${nome}.`)];
 
 const PARTES = [
-  { id: "inicio", nome: "Entender a tela inicial", manual: ["Cada quadro é um mês: a renda, o que já paguei, o que falta pagar e a sobra.", "Pagou uma conta? Toque nela na lista: ela passa para Já paguei. A sobra não muda, porque já descontava essa conta.", "Marcou sem querer? Toque em Desfazer, ou abra Ver o que já paguei e toque nela de novo.", "Toque em outro mês para ver o que vai pagar nele.", "Os botões do alto mostram o total dos dois ou a parte de cada pessoa."],
+  { id: "inicio", nome: "Entender a tela inicial", manual: ["Cada quadro é um mês: a renda, o que já paguei, o que falta pagar e a sobra.", "Pagou uma conta? Toque nela na lista: ela passa para Já paguei. A sobra não muda, porque já descontava essa conta.", "Marcou sem querer? Toque em Desfazer, ou abra Ver o que já paguei e toque nela de novo.", "Toque em outro mês para ver o que vai pagar nele. Nos próximos meses, a sobra já desconta também a reserva do dia a dia.", "Os botões do alto mostram o total dos dois ou a parte de cada pessoa."],
     passos: [
       veja(".agora .mt", "Este é o mês de agora: a renda, o que já foi pago, o que falta pagar e quanto sobra."),
       veja(".agora .sob", "A sobra já desconta tudo que falta pagar."),
@@ -73,7 +73,7 @@ const PARTES = [
       ...irPara("futuro", "Próximos meses"),
       escreva("#simV", "Quer comprar algo parcelado? Digite o valor, por exemplo 1200.", () => num($("simV").value) > 0),
       veja("#simR", "O app responde em quantas vezes cabe sem apertar. A conta é sem juros."),
-      veja("#diaV", "Quanto vocês gastam por mês no dia a dia. O app guarda esse valor antes de dizer o que fica livre."),
+      veja("#diaV", "Quanto vocês gastam por mês no dia a dia. O app desconta esse valor antes de dizer quanto sobra, aqui e na tela inicial."),
       toque(".tela .lin[data-pagar]", "Toque no primeiro mês.", () => q("[data-mesp]")),
       veja(".mesn", "Tudo o que já tem para pagar nesse mês. As setas mudam de mês."),
       toque(".fat:is(summary)", "Toque na fatura para abrir.", () => q("details[open]")),

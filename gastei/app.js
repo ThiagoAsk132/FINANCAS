@@ -80,7 +80,9 @@ function doMes(m, p = "") {
     : g.itens.map(i => ({ ref: i.r.id, nome: i.nome, info: [i.info, p && dono(i.r) === "nos" ? "parte no Nosso" : ""].filter(Boolean).join(" · "), meta: ehMeta(i.r), valor: minha(i), pago: ehMeta(i.r) ? !!i.r.feito : foiPago(m, i.r.id) }))
   ).filter(l => l.valor).sort((a, b) => b.valor - a.valor);
   const entra = junta(valendo(m).filter(f => f.lado === "entra").map(f => ({ r: f, valor: f.valor }))), pago = soma(linhas.filter(l => l.pago)), falta = soma(linhas.filter(l => !l.pago));
-  return { m, entra, linhas, pago, falta, sobra: entra - pago - falta };
+  // Mês que ainda não chegou: guarda também o dia a dia, igual a Próximos meses. Por pessoa, divide como o Nosso.
+  const rt = m > hoje().slice(0, 7) ? reservaDe(m) : 0, r1 = Math.round(rt * c), reserva = !p ? rt : p === "p-1" ? r1 : rt - r1;
+  return { m, entra, linhas, pago, falta, reserva, sobra: entra - pago - falta - reserva };
 }
 const resumo = () => doMes(hoje().slice(0, 7));
 
@@ -92,12 +94,14 @@ function diaADia() {
   const m = hoje().slice(0, 7), t = x => soma(vivos("gasto").filter(g => (g.parc || 1) === 1 && g.data.slice(0, 7) === x));
   return Math.max(t(m), t(mesMais(m, -1)));
 }
+// O que ainda falta reservar para o dia a dia no mês: a reserva menos o que já foi comprado à vista e cai nele.
+const reservaDe = m => Math.max(0, diaADia() - soma(vivos("gasto").filter(g => avista(g, m))));
 function futuro(k) {
   const m = mesMais(hoje().slice(0, 7), k), ant = mesMais(m, -1), sai = x => valendo(x).filter(f => f.lado === "sai");
   const contas = sai(m).filter(f => !f.cartao), fcart = sai(ant).filter(f => f.cartao), gs = vivos("gasto");
   const vista = soma(gs.filter(g => avista(g, m)));
   const parcelas = gs.filter(g => g.parc > 1).map(g => { const x = g.forma === "credito" ? ant : m, [a, b] = g.data.split("-").map(Number), [c, d] = x.split("-").map(Number); return { nome: g.desc || g.cat, k: (c - a) * 12 + d - b + 1, n: g.parc, valor: noMes(g, x) }; }).filter(p => p.valor).sort((x, y) => y.valor - x.valor);
-  const ja = soma(contas) + soma(fcart) + soma(parcelas) + vista, reserva = Math.max(0, diaADia() - vista);
+  const ja = soma(contas) + soma(fcart) + soma(parcelas) + vista, reserva = reservaDe(m);
   return { m, contas: soma(contas), fcart: soma(fcart), parcelas, vista, ja, reserva, livre: soma(valendo(m).filter(f => f.lado === "entra")) - ja - reserva };
 }
 // O que pagar em um mês, nome por nome: contas, a fatura de cada cartão (compras do mês anterior) e o que já está marcado em Pix ou débito. A soma é o "já tem" de futuro().
@@ -323,8 +327,8 @@ function cxMes(x, agora) {
   const linha = i => !agora ? `<div class="li">${corpo(i)}</div>` : i.compras ? `<button class="li" data-ir="lanc"><span class="o ok">✓</span>${corpo(i)}</button>`
     : `<button class="li" ${i.meta ? `data-meta="${esc(i.ref)}"` : `data-pago="${esc(i.ref)}"`} aria-label="${esc(i.nome)}, ${R(i.valor)}, ${i.pago ? "já paguei. Tocar para desmarcar" : "falta pagar. Tocar para marcar como pago"}"><span class="o ${i.pago ? "ok" : ""}">${i.pago ? "✓" : ""}</span>${corpo(i)}</button>`;
   return `<div class="cx mm ${agora ? "agora" : ""}"><button class="mt" data-abmes="${x.m}" aria-expanded="${ab}"><span class="mn"><span>${nomeMes(x.m)}${x.m.slice(0, 4) === hoje().slice(0, 4) ? "" : " de " + x.m.slice(0, 4)}${agora ? " (agora)" : ""}</span><i>${ab ? "–" : "+"}</i></span>
-    <span class="bar" aria-hidden="true">${[["--pg", x.pago], ["--fa", x.falta], ["--ac", x.sobra]].map(([c, v]) => v > 0 ? `<i style="flex:${v} 1 0;background:var(${c})"></i>` : "").join("")}</span>
-    ${leg("--tx", "Renda", x.entra)}${agora ? leg("--pg", "Já paguei", x.pago) : ""}${leg("--fa", agora ? "Falta pagar" : "Vou pagar", x.falta)}${leg(neg ? "--ne" : "--ac", neg ? "Vai faltar" : "Sobra", Math.abs(x.sobra), neg ? "sob neg" : "sob")}</button>` +
+    <span class="bar" aria-hidden="true">${[["--pg", x.pago], ["--fa", x.falta], ["--dd", x.reserva], ["--ac", x.sobra]].map(([c, v]) => v > 0 ? `<i style="flex:${v} 1 0;background:var(${c})"></i>` : "").join("")}</span>
+    ${leg("--tx", "Renda", x.entra)}${agora ? leg("--pg", "Já paguei", x.pago) : ""}${leg("--fa", agora ? "Falta pagar" : "Vou pagar", x.falta)}${x.reserva ? leg("--dd", "Dia a dia", x.reserva) : ""}${leg(neg ? "--ne" : "--ac", neg ? "Vai faltar" : "Sobra", Math.abs(x.sobra), neg ? "sob neg" : "sob")}</button>` +
     (!ab ? "" : `<div class="mc">${l.map(linha).join("") || `<p class="m">${agora ? "Tudo pago neste mês." : "Nada marcado para este mês ainda."}</p>`}
       ${agora && pg.length ? `<button class="link esq" data-verpagos aria-expanded="${verPagos}">${verPagos ? "Esconder o que já paguei" : `Ver o que já paguei (${pg.length})`}</button>${verPagos ? pg.map(linha).join("") : ""}` : ""}
       ${x.linhas.some(i => i.fatura) ? `<button class="link esq" data-pagar="${x.m}">Ver as compras da fatura</button>` : ""}</div>`) + "</div>";
@@ -345,7 +349,7 @@ function inicio() {
   const feito = pagou && reg[pagou.id] && !reg[pagou.id].del ? `<div class="pgo" role="status"><span>${esc(pagou.nome)}: pago</span><button class="link" data-despago>Desfazer</button></div>` : "";
   return `<div class="tela ini">${tri()}${avisos}${convite}${botoes}${o && l[0].sobra > 0 && falta[2 - quem] < 0 ? `<p class="m cobre">Cuidado: vai faltar ${R(-falta[2 - quem])} para ${esc(o.nome)} neste mês.</p>` : ""}
     ${l.map((x, i) => cxMes(x, !i)).join("")}
-    <p class="m">Nos próximos meses, a sobra é antes do mercado e do dia a dia.${muda ? " Renda que muda todo mês ainda não entra neles." : ""}</p>
+    <p class="m">Dia a dia é a reserva para mercado, comida e transporte. Para mudar o valor, toque em Ver mais meses.${muda ? " Renda que muda todo mês ainda não entra nos próximos meses." : ""}</p>
     <button class="link esq" data-ir="futuro">Ver mais meses</button>${pe}${feito}</div>`;
 }
 function telaGuardar() {
@@ -516,7 +520,7 @@ function render() {
       <div class="cx"><h2>Próximos meses</h2>
       <label class="campo"><span>Reserva do dia a dia, por mês</span><input id="diaV" inputmode="decimal" autocomplete="off" value="${(diaADia() / 100).toFixed(2).replace(".", ",")}"></label>
       <div class="m">Mercado, comer fora, transporte e outros.${muda.length ? ` Não conta renda que muda todo mês: ${esc(muda.join(", "))}.` : ""}</div>` +
-      l.map(x => `<button class="lin" data-pagar="${x.m}"><span>${nomeMes(x.m)} <i>›<br>a pagar ${R(x.ja)}</i></span><b class="${x.livre < 0 ? "falta" : ""}">${x.livre < 0 ? "falta " : "livre "}${R(Math.abs(x.livre))}</b></button>`).join("") + "</div></div>";
+      l.map(x => `<button class="lin" data-pagar="${x.m}"><span>${nomeMes(x.m)} <i>›<br>a pagar ${R(x.ja)}</i></span><b class="${x.livre < 0 ? "falta" : ""}">${x.livre < 0 ? "falta " : "sobra "}${R(Math.abs(x.livre))}</b></button>`).join("") + "</div></div>";
   } else if (base === "entra" || base === "sai") {
     const lado = (l, t) => `<div class="cx"><h2>${t}</h2>` + naTela().filter(f => f.lado === l).map(f => `<button class="lin" data-fixo="${esc(f.id)}"><span>${esc(f.nome)}${obs(f) ? ` <i>${obs(f)}</i>` : ""}${eu() ? " " + selo(f) : ""}</span><b>${velho(f) ? "Preencher" : R(f.valor)}</b></button>`).join("") +
       `<button class="link esq" data-novo="${l}">+ Adicionar</button></div>`;
